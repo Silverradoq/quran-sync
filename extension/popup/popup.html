@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quran Sync</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="popup">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-dot" id="statusDot"></span>
+        <div>
+          <h1>Quran Sync</h1>
+          <p class="subtitle">YouTube → Quran.com Live</p>
+        </div>
+      </div>
+      <span class="badge badge-muted" id="backendBadge">Checking...</span>
+    </header>
+
+    <section class="verse-card" aria-live="polite">
+      <div class="verse-header">
+        <span class="verse-label">Detected Verse</span>
+        <span class="badge badge-muted" id="confidenceBadge">--</span>
+      </div>
+      <div class="verse-main">
+        <span class="verse-key" id="verseKey">— : —</span>
+        <span class="verse-surah" id="surahName">Waiting for recitation…</span>
+      </div>
+      <p class="transcript" id="transcriptPreview" dir="rtl"></p>
+    </section>
+
+    <section class="tabs-card">
+      <div class="tab-row">
+        <span class="tab-label">YouTube</span>
+        <span class="tab-value" id="youtubeTabInfo">Not detected</span>
+      </div>
+      <div class="tab-row">
+        <span class="tab-label">Quran.com</span>
+        <div class="tab-value-wrap">
+          <span class="tab-value" id="quranTabInfo">Not open</span>
+          <button type="button" class="link-btn" id="openQuranBtn" hidden>Open</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <label class="toggle-row">
+        <span>Auto-Navigate on Surah Change</span>
+        <input type="checkbox" id="autoNavigateToggle" checked />
+      </label>
+      <label class="toggle-row">
+        <span>Lock Current Surah</span>
+        <input type="checkbox" id="lockSurahToggle" />
+      </label>
+    </section>
+
+    <p class="error-banner" id="errorBanner" hidden></p>
+
+    <footer class="actions">
+      <button type="button" class="primary-btn" id="syncToggleBtn">Start Sync</button>
+    </footer>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

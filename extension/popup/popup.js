@@ -1,0 +1,183 @@
+/**
+ * Quran Sync Popup Controller
+ * Uses async/await + addEventListener (MV3 CSP compliant, no inline handlers).
+ */
+
+const els = {
+  statusDot: document.getElementById('statusDot'),
+  backendBadge: document.getElementById('backendBadge'),
+  confidenceBadge: document.getElementById('confidenceBadge'),
+  verseKey: document.getElementById('verseKey'),
+  surahName: document.getElementById('surahName'),
+  transcriptPreview: document.getElementById('transcriptPreview'),
+  youtubeTabInfo: document.getElementById('youtubeTabInfo'),
+  quranTabInfo: document.getElementById('quranTabInfo'),
+  openQuranBtn: document.getElementById('openQuranBtn'),
+  autoNavigateToggle: document.getElementById('autoNavigateToggle'),
+  lockSurahToggle: document.getElementById('lockSurahToggle'),
+  errorBanner: document.getElementById('errorBanner'),
+  syncToggleBtn: document.getElementById('syncToggleBtn'),
+};
+
+let currentSession = null;
+let currentSettings = null;
+let detectedYoutubeTab = null;
+
+async function checkBackendHealth(httpUrl) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const resp = await fetch(`${httpUrl}/health`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (data.status === 'ok') {
+      els.backendBadge.textContent = data.model_loaded ? 'ASR Ready' : 'Backend Online';
+      els.backendBadge.className = 'badge badge-ok';
+      return true;
+    }
+  } catch {
+    els.backendBadge.textContent = 'Backend Offline';
+    els.backendBadge.className = 'badge badge-err';
+  }
+  return false;
+}
+
+function renderState(session, settings, ytTab, quranTab) {
+  if (!session) return;
+  currentSession = session;
+  if (settings) currentSettings = settings;
+  if (ytTab !== undefined) detectedYoutubeTab = ytTab;
+
+  const isSyncing = session.syncState === 'syncing';
+  const isTransitioning = session.syncState === 'starting' || session.syncState === 'stopping';
+
+  // Status indicator dot
+  els.statusDot.className = 'brand-dot';
+  if (isSyncing && session.wsConnected) {
+    els.statusDot.classList.add('live');
+  } else if (isSyncing) {
+    els.statusDot.classList.add('warn');
+  }
+
+  // Detected verse display
+  if (session.currentSurah && session.currentAyah) {
+    els.verseKey.textContent = `${session.currentSurah}:${session.currentAyah}`;
+    const nameParts = [session.surahName, session.surahNameArabic].filter(Boolean);
+    els.surahName.textContent = nameParts.join(' • ') || `Surah ${session.currentSurah}`;
+    const pct = Math.round((session.confidence || 0) * 100);
+    els.confidenceBadge.textContent = `${pct}% match`;
+    els.confidenceBadge.className =
+      pct >= 75 ? 'badge badge-ok' : pct >= 55 ? 'badge badge-warn' : 'badge badge-muted';
+  } else {
+    els.verseKey.textContent = '— : —';
+    els.surahName.textContent = isSyncing ? 'Listening for recitation…' : 'Waiting to start…';
+    els.confidenceBadge.textContent = '--';
+    els.confidenceBadge.className = 'badge badge-muted';
+  }
+
+  els.transcriptPreview.textContent = session.lastTranscript || '';
+
+  // Bound tabs
+  const ytTitle = session.youtubeTabTitle || ytTab?.title || '';
+  els.youtubeTabInfo.textContent = ytTitle || 'Open a YouTube tab';
+
+  const qUrl = session.quranTabUrl || quranTab?.url || '';
+  if (qUrl) {
+    try {
+      const u = new URL(qUrl);
+      els.quranTabInfo.textContent = `${u.hostname}${u.pathname}`;
+    } catch {
+      els.quranTabInfo.textContent = qUrl;
+    }
+    els.openQuranBtn.hidden = true;
+  } else {
+    els.quranTabInfo.textContent = 'Not open';
+    els.openQuranBtn.hidden = false;
+  }
+
+  // Toggles
+  if (currentSettings) {
+    els.autoNavigateToggle.checked = Boolean(currentSettings.autoNavigate);
+    els.lockSurahToggle.checked = Boolean(currentSettings.lockCurrentSurah);
+  }
+
+  // Error banner
+  if (session.lastError) {
+    els.errorBanner.textContent = session.lastError;
+    els.errorBanner.hidden = false;
+  } else {
+    els.errorBanner.hidden = true;
+  }
+
+  // Start / Pause Sync button
+  els.syncToggleBtn.disabled = isTransitioning;
+  if (session.syncState === 'starting') {
+    els.syncToggleBtn.textContent = 'Starting…';
+    els.syncToggleBtn.className = 'primary-btn';
+  } else if (session.syncState === 'stopping') {
+    els.syncToggleBtn.textContent = 'Stopping…';
+    els.syncToggleBtn.className = 'primary-btn stop';
+  } else if (isSyncing) {
+    els.syncToggleBtn.textContent = 'Pause Sync';
+    els.syncToggleBtn.className = 'primary-btn stop';
+  } else {
+    els.syncToggleBtn.textContent = 'Start Sync';
+    els.syncToggleBtn.className = 'primary-btn';
+  }
+}
+
+async function refreshState() {
+  const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+  if (!resp?.ok) return;
+  renderState(resp.session, resp.settings, resp.detectedYoutubeTab, resp.detectedQuranTab);
+  await checkBackendHealth(resp.settings.backendHttpUrl);
+}
+
+els.syncToggleBtn.addEventListener('click', async () => {
+  if (!currentSession) return;
+  els.syncToggleBtn.disabled = true;
+  try {
+    if (currentSession.syncState === 'syncing') {
+      await chrome.runtime.sendMessage({ type: 'STOP_SYNC' });
+    } else {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'START_SYNC',
+        youtubeTabId: detectedYoutubeTab?.id || null,
+      });
+      if (!resp?.ok && resp?.error) {
+        els.errorBanner.textContent = resp.error;
+        els.errorBanner.hidden = false;
+      }
+    }
+  } finally {
+    await refreshState();
+  }
+});
+
+els.autoNavigateToggle.addEventListener('change', async () => {
+  await chrome.runtime.sendMessage({
+    type: 'UPDATE_SETTINGS',
+    settings: { autoNavigate: els.autoNavigateToggle.checked },
+  });
+});
+
+els.lockSurahToggle.addEventListener('change', async () => {
+  await chrome.runtime.sendMessage({
+    type: 'UPDATE_SETTINGS',
+    settings: { lockCurrentSurah: els.lockSurahToggle.checked },
+  });
+});
+
+els.openQuranBtn.addEventListener('click', async () => {
+  await chrome.runtime.sendMessage({ type: 'OPEN_QURAN_TAB' });
+  await refreshState();
+});
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === 'STATE_UPDATED' && msg.session) {
+    renderState(msg.session, currentSettings, detectedYoutubeTab, undefined);
+  }
+});
+
+refreshState();
