@@ -46,6 +46,7 @@ quran-sync/
 │   │   └── quran_corpus.json  # Cached verified corpus (fetched from Quran.com API v4)
 │   ├── scripts/
 │   │   ├── fetch_corpus.py    # Download & verify the 6,236-ayah corpus
+│   │   ├── convert_to_ct2.py  # One-command Whisper -> CTranslate2 int8 converter
 │   │   └── test_audio.py      # Offline test harness against real Quran recitation audio
 │   └── tests/
 │       ├── test_normalizer.py # Arabic normalizer & formula edge-case tests
@@ -97,13 +98,33 @@ python backend\scripts\fetch_corpus.py
 
 This downloads and verifies all **114 Surahs and 6,236 Ayat** from the official Quran.com API v4 into `backend\data\quran_corpus.json`.
 
-### 3. Run the Local ASR Server
+### 3. (Recommended for CPU) Convert Whisper to CTranslate2 `int8`
+
+Convert `tarteel-ai/whisper-base-ar-quran` to CTranslate2 `int8` format (`72.9 MB`) for **~4.6× faster CPU inference** (~0.99s/chunk vs ~4.57s/chunk in PyTorch Transformers):
+
+```powershell
+backend\.venv\Scripts\python.exe backend\scripts\convert_to_ct2.py
+```
+
+The script automatically generates `tokenizer.json` (which `faster-whisper` requires) and saves the quantized model to `backend\models\whisper-base-ar-quran-ct2`.
+
+### 4. Run the Local ASR Server
+
+**Fast CPU mode (`faster-whisper` + CTranslate2 `int8`):**
+
+```powershell
+$env:QURAN_SYNC_ASR_ENGINE = "faster-whisper"
+$env:QURAN_SYNC_ASR_MODEL = "backend\models\whisper-base-ar-quran-ct2"
+uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
+```
+
+**Default PyTorch Transformers mode:**
 
 ```powershell
 uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 ```
 
-The first time an audio chunk arrives, `tarteel-ai/whisper-base-ar-quran` (~290 MB) will be downloaded and cached locally by HuggingFace. To preload the model at startup instead of lazily on first audio, set:
+The first time an audio chunk arrives (if not using the converted local model), `tarteel-ai/whisper-base-ar-quran` (~290 MB) will be downloaded and cached locally by HuggingFace. To preload the model at startup instead of lazily on first audio, set:
 
 ```powershell
 $env:QURAN_SYNC_ASR_LAZY_LOAD = "false"

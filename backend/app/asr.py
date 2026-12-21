@@ -215,7 +215,8 @@ class ASREngine:
                 audio,
                 language=self.cfg.asr_language,
                 beam_size=1,
-                vad_filter=True,
+                vad_filter=False,
                 condition_on_previous_text=False,
             )
-            return " ".join(seg.text.strip() for seg in segments if seg.text.strip())
+            raw = " ".join(seg.text.strip() for seg in segments if seg.text.strip())
+            return _WHISPER_TOKEN_RE.sub("", raw).strip()
