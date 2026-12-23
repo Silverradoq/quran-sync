@@ -150,7 +150,16 @@ async def ws_sync(websocket: WebSocket) -> None:
                         )
                     if "locked_surah" in payload:
                         locked = payload["locked_surah"]
-                        matcher.set_locked_surah(int(locked) if locked else None)
+                        try:
+                            matcher.set_locked_surah(int(locked) if locked else None)
+                        except (TypeError, ValueError) as exc:
+                            await websocket.send_json(
+                                {
+                                    "type": "error",
+                                    "message": f"Invalid locked_surah: {exc}",
+                                }
+                            )
+                            continue
                         await websocket.send_json(
                             {"type": "lock_ack", "locked_surah": matcher.locked_surah}
                         )

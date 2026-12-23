@@ -58,6 +58,14 @@ class TestNormalizeArabic:
         assert normalize_arabic("   \n\t  ") == ""
         assert tokenize_arabic("قُلْ هُوَ اللَّهُ أَحَدٌ") == ["قل", "هو", "الله", "احد"]
 
+    def test_unifies_farsi_urdu_and_extended_alef_variants(self) -> None:
+        # Farsi Yeh (ی \u06CC) -> ي, Keheh (ک \u06A9) -> ك, Alef wavy hamza (ٲ \u0672, ٳ \u0673) -> ا
+        assert normalize_arabic("کتاب یوسف ٲحمد ٳبراهيم") == "كتاب يوسف احمد ابراهيم"
+
+    def test_strips_zero_width_markers_and_bom(self) -> None:
+        text = "\ufeffبِسْمِ\u200b ٱللَّهِ\u200c\u200d\u200f ٱلرَّحْمَـٰنِ"
+        assert normalize_arabic(text) == "بسم الله الرحمن"
+
 
 class TestRecitationFormulas:
     @pytest.mark.parametrize(
@@ -90,6 +98,12 @@ class TestRecitationFormulas:
 
     def test_detects_closing_formula(self) -> None:
         assert is_closing_formula(normalize_arabic("صدق الله العظيم")) is True
+        assert (
+            is_closing_formula(
+                normalize_arabic("صدق الله العظيم وبلغ رسوله الكريم ونحن على ذلك")
+            )
+            is False
+        )
 
     def test_strips_leading_istiadhah_and_basmalah(self) -> None:
         combined = normalize_arabic(
@@ -106,3 +120,20 @@ class TestRecitationFormulas:
         assert had_ist is False
         assert had_bas is True
         assert rem == "الحمد لله رب العالمين"
+
+    def test_strips_varied_istiadhah_prefix_and_formula_only_input(self) -> None:
+        varied = normalize_arabic(
+            "أعوذ بالله من الشيطان اللعين الرجيم قل هو الله أحد"
+        )
+        rem, had_ist, had_bas = strip_leading_recitation_formulas(varied)
+        assert had_ist is True
+        assert had_bas is False
+        assert rem == "قل هو الله احد"
+
+        only_formulas = normalize_arabic(
+            "أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم"
+        )
+        rem2, had_ist2, had_bas2 = strip_leading_recitation_formulas(only_formulas)
+        assert had_ist2 is True
+        assert had_bas2 is True
+        assert rem2 == ""

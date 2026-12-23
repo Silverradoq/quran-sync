@@ -195,3 +195,190 @@ class TestSequentialMatcher:
         r2 = matcher.match(corpus.get_verse(67, 1).text_arabic)  # type: ignore[union-attr]
         assert r2.surah == 18
         assert r2.surah_changed is False
+
+    def test_cross_ayah_boundary_spanning_window_advances_to_next_ayah(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """A sliding audio window straddling the end of 18:1 and start of 18:2
+        should trigger boundary-span scoring and advance cleanly to 18:2.
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        v1 = corpus.get_verse(18, 1)
+        v2 = corpus.get_verse(18, 2)
+        assert v1 is not None and v2 is not None
+
+        r1 = matcher.match(v1.text_arabic)
+        assert (r1.surah, r1.ayah) == (18, 1)
+
+        # Tail of 18:1 + head of 18:2
+        spanning_chunk = " ".join(v1.words[-4:] + v2.words[:5])
+        r2 = matcher.match(spanning_chunk)
+        assert r2.status == "matched"
+        assert (r2.surah, r2.ayah) == (18, 2)
+        assert r2.ayah_changed is True
+
+    def test_short_verse_with_extra_word_and_whisper_typo_noise(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Short verses with an extra trailing word (q_len > v_len) or minor ASR
+        character noise should still match accurately.
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        matcher.set_surah_hint("Surah Al-Ikhlas")
+
+        # 112:1 ("قل هو الله أحد") + trailing spillover word from 112:2 ("الله")
+        r1 = matcher.match("قل هو الله أحد الله")
+        assert r1.status == "matched"
+        assert (r1.surah, r1.ayah) == (112, 1)
+
+        # Slight ASR typo in 112:3 ("لم يلد ولم يولد" -> "لم يلد ولم يلد")
+        r3 = matcher.match("لم يلد ولم يلد")
+        assert r3.status == "matched"
+        assert (r3.surah, r3.ayah) == (112, 3)
+
+    def test_cross_surah_hysteresis_pending_then_confirmed_and_reset(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Short cross-Surah verses (< cross_surah_instant_min_words) must require
+        two consecutive agreeing chunks to switch, and reset if a conflicting chunk arrives.
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        assert (matcher.match(corpus.get_verse(18, 1).text_arabic).surah) == 18  # type: ignore[union-attr]
+
+        # First short chunk from Surah 113 (4 words) -> pending, still on 18:1
+        p1 = matcher.match(corpus.get_verse(113, 1).text_arabic)  # type: ignore[union-attr]
+        assert p1.status == "pending_surah_switch"
+        assert (p1.surah, p1.ayah) == (18, 1)
+        assert p1.surah_changed is False
+
+        # Conflicting chunk back in Surah 18 clears the pending jump
+        stay = matcher.match(corpus.get_verse(18, 2).text_arabic)  # type: ignore[union-attr]
+        assert stay.status == "matched"
+        assert (stay.surah, stay.ayah) == (18, 2)
+
+        # Now two consecutive agreeing short chunks from Surah 113 confirm the switch
+        p2 = matcher.match(corpus.get_verse(113, 1).text_arabic)  # type: ignore[union-attr]
+        assert p2.status == "pending_surah_switch"
+        assert (p2.surah, p2.ayah) == (18, 2)
+
+        confirmed = matcher.match(corpus.get_verse(113, 2).text_arabic)  # type: ignore[union-attr]
+        assert confirmed.status == "matched"
+        assert (confirmed.surah, confirmed.ayah) == (113, 2)
+        assert confirmed.surah_changed is True
+
+    def test_end_of_surah_natural_transition_and_ambiguous_initial_muqattaat(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """End-of-Surah progression (112:4 -> 113:1 -> 113:2) and ambiguous initial
+        Muqatta'at ('الم' across Surahs 2/3/29-32 and 'حم' across Surahs 40-46)
+        without vs with a Surah hint.
+        """
+        # Ambiguous initial short verses without hint wait in pending_surah_switch
+        for muqattaat in ("الم", "حم"):
+            m_no_hint = SequentialAyahMatcher(corpus)
+            r_ambig = m_no_hint.match(muqattaat)
+            assert r_ambig.status == "pending_surah_switch"
+            assert r_ambig.surah is None
+            assert r_ambig.reason.startswith("ambiguous_initial_short_verse")
+
+        # With hint=2 (Al-Baqarah), 'الم' locks immediately onto 2:1
+        m_baqarah = SequentialAyahMatcher(corpus)
+        m_baqarah.set_surah_hint(2)
+        r_baqarah = m_baqarah.match("الم")
+        assert r_baqarah.status == "matched"
+        assert (r_baqarah.surah, r_baqarah.ayah) == (2, 1)
+
+        # With hint=40 (Ghafir), 'حم' locks immediately onto 40:1
+        m_hint = SequentialAyahMatcher(corpus)
+        m_hint.set_surah_hint(40)
+        r_hint = m_hint.match("حم")
+        assert r_hint.status == "matched"
+        assert (r_hint.surah, r_hint.ayah) == (40, 1)
+
+        # Natural transition from end of Surah 112 into Surah 113
+        m_seq = SequentialAyahMatcher(corpus)
+        assert (m_seq.match(corpus.get_verse(112, 3).text_arabic).ayah) == 3  # type: ignore[union-attr]
+        assert (m_seq.match(corpus.get_verse(112, 4).text_arabic).ayah) == 4  # type: ignore[union-attr]
+        r_next1 = m_seq.match(corpus.get_verse(113, 1).text_arabic)  # type: ignore[union-attr]
+        assert r_next1.status == "pending_surah_switch"
+        r_next2 = m_seq.match(corpus.get_verse(113, 2).text_arabic)  # type: ignore[union-attr]
+        assert r_next2.status == "matched"
+        assert (r_next2.surah, r_next2.ayah) == (113, 2)
+        assert r_next2.surah_changed is True
+
+    def test_basmalah_fatihah_embedded_27_30_and_closing_formula(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Pure Basmalah matches 1:1 only when hinted/locked on Al-Fatihah;
+        27:30 matches normally; closing and combined-only formulas are ignored.
+        """
+        # Hint = 1 -> pure Basmalah matches 1:1
+        m_fatihah = SequentialAyahMatcher(corpus)
+        m_fatihah.set_surah_hint(1)
+        r_1_1 = m_fatihah.match("بسم الله الرحمن الرحيم")
+        assert r_1_1.status == "matched"
+        assert (r_1_1.surah, r_1_1.ayah) == (1, 1)
+        assert r_1_1.reason == "fatihah_basmalah"
+
+        # Locked = 1 -> pure Basmalah also matches 1:1
+        m_locked = SequentialAyahMatcher(corpus)
+        m_locked.set_locked_surah(1)
+        r_locked = m_locked.match("بسم الله الرحمن الرحيم")
+        assert r_locked.status == "matched"
+        assert (r_locked.surah, r_locked.ayah) == (1, 1)
+
+        # Surah An-Naml 27:30 contains Basmalah inside the verse and must match 27:30
+        m_naml = SequentialAyahMatcher(corpus)
+        r_naml = m_naml.match("إنه من سليمان وإنه بسم الله الرحمن الرحيم")
+        assert r_naml.status == "matched"
+        assert (r_naml.surah, r_naml.ayah) == (27, 30)
+
+        # Closing formula and combined-only Isti'adhah+Basmalah preserve current position
+        r_close = m_naml.match("صدق الله العظيم")
+        assert r_close.status == "formula_ignored"
+        assert r_close.formula == "sadaqallah"
+        assert (r_close.surah, r_close.ayah) == (27, 30)
+
+        r_both = m_naml.match("أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم")
+        assert r_both.status == "formula_ignored"
+        assert r_both.formula == "istiadhah_basmalah"
+        assert (r_both.surah, r_both.ayah) == (27, 30)
+
+    def test_cross_surah_mutasyabihat_stays_in_active_surah_and_handles_fast_skip(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Identical verses shared across different Surahs (e.g. 2:5 == 31:5)
+        must remain anchored in the active Surah rather than jumping across Surahs.
+        Also verify fast-skip (delta=2) around repeated verses in Surah Al-Qamar (54:17 -> 54:22).
+        """
+        # Anchor in Surah Luqman (31:3 -> 31:4), then recite 31:5 (identical to 2:5)
+        m_luqman = SequentialAyahMatcher(corpus)
+        for a in (3, 4):
+            res = m_luqman.match(corpus.get_verse(31, a).text_arabic)  # type: ignore[union-attr]
+            assert (res.surah, res.ayah) == (31, a)
+
+        shared_verse = corpus.get_verse(31, 5)
+        assert shared_verse is not None
+        assert shared_verse.text_normalized == corpus.get_verse(2, 5).text_normalized  # type: ignore[union-attr]
+        res_5 = m_luqman.match(shared_verse.text_arabic)
+        assert res_5.status == "matched"
+        assert (res_5.surah, res_5.ayah) == (31, 5)
+        assert res_5.surah_changed is False
+
+        # Anchor in Surah Al-Baqarah (2:3 -> 2:4), same text must stay in Surah 2 (2:5)
+        m_baqarah = SequentialAyahMatcher(corpus)
+        for a in (3, 4):
+            res = m_baqarah.match(corpus.get_verse(2, a).text_arabic)  # type: ignore[union-attr]
+            assert (res.surah, res.ayah) == (2, a)
+        res_b5 = m_baqarah.match(shared_verse.text_arabic)
+        assert res_b5.status == "matched"
+        assert (res_b5.surah, res_b5.ayah) == (2, 5)
+        assert res_b5.surah_changed is False
+
+        # Fast skip (delta=2) into repeated verse in Surah Al-Qamar: 54:15 -> skip 54:16 -> 54:17
+        m_qamar = SequentialAyahMatcher(corpus)
+        m_qamar.set_surah_hint(54)
+        assert (m_qamar.match(corpus.get_verse(54, 15).text_arabic).ayah) == 15  # type: ignore[union-attr]
+        r_17 = m_qamar.match(corpus.get_verse(54, 17).text_arabic)  # type: ignore[union-attr]
+        assert r_17.status == "matched"
+        assert (r_17.surah, r_17.ayah) == (54, 17)

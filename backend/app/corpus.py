@@ -332,6 +332,12 @@ class QuranCorpus:
             for idx in postings:
                 scores[idx] += weight
 
+        q_len = len(words)
+
+        def _rank_key(item: tuple[int, float]) -> tuple[float, int]:
+            idx, sc = item
+            return (sc, -abs(len(self.ordered_verses[idx].words) - q_len))
+
         if surah_filter is not None:
             filtered = [
                 (idx, sc)
@@ -342,8 +348,8 @@ class QuranCorpus:
             # fall back to scanning all verses in that surah.
             if not filtered:
                 return list(self.surah_verses.get(surah_filter, ()))
-            filtered.sort(key=lambda x: x[1], reverse=True)
+            filtered.sort(key=_rank_key, reverse=True)
             return [self.ordered_verses[idx] for idx, _ in filtered[:top_k]]
 
-        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:top_k]
+        ranked = sorted(scores.items(), key=_rank_key, reverse=True)[:top_k]
         return [self.ordered_verses[idx] for idx, _ in ranked]
