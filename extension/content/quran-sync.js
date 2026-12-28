@@ -233,9 +233,39 @@
   };
   window.addEventListener('popstate', handleRouteChange);
 
+  function getCurrentSurahFromDom() {
+    const chapterEl = document.querySelector('[data-chapter-id]');
+    if (chapterEl) {
+      const id = Number(chapterEl.getAttribute('data-chapter-id'));
+      if (id >= 1 && id <= 114) return id;
+    }
+    const verseEl = document.querySelector('[data-verse-key]');
+    if (verseEl) {
+      const key = verseEl.getAttribute('data-verse-key') || '';
+      const surah = Number(key.split(':')[0]);
+      if (surah >= 1 && surah <= 114) return surah;
+    }
+    const wordEl = document.querySelector('[data-word-location]');
+    if (wordEl) {
+      const loc = wordEl.getAttribute('data-word-location') || '';
+      const surah = Number(loc.split(':')[0]);
+      if (surah >= 1 && surah <= 114) return surah;
+    }
+    return null;
+  }
+
   // Listen for sync commands from the service worker
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg !== 'object') return false;
+
+    if (msg.type === 'QURAN_SYNC_GET_PAGE_INFO') {
+      sendResponse({
+        ok: true,
+        surah: getCurrentSurahFromDom(),
+        url: window.location.href,
+      });
+      return false;
+    }
 
     if (msg.type === 'QURAN_SYNC_VERSE') {
       syncToVerse({

@@ -110,7 +110,15 @@ The script automatically generates `tokenizer.json` (which `faster-whisper` requ
 
 ### 4. Run the Local ASR Server
 
-**Fast CPU mode (`faster-whisper` + CTranslate2 `int8`):**
+**One-command launcher (recommended — auto-selects `faster-whisper` CT2 `int8` if converted):**
+
+```powershell
+.\start.ps1
+```
+
+Optional flags: `.\start.ps1 -Port 8765`, `.\start.ps1 -LazyLoad`, `.\start.ps1 -Engine transformers`, `.\start.ps1 -Reload`.
+
+**Or launch manually (`faster-whisper` + CTranslate2 `int8`):**
 
 ```powershell
 $env:QURAN_SYNC_ASR_ENGINE = "faster-whisper"

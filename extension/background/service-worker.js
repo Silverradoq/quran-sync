@@ -34,6 +34,8 @@ const DEFAULT_SESSION = {
   lastError: '',
   lockedSurah: null,
   pendingVerseAfterNav: null,
+  navigatingToSurah: null,
+  navigatingAt: 0,
 };
 
 async function getSettings() {
@@ -131,23 +133,82 @@ function cleanYouTubeTitle(rawTitle = '') {
     .trim();
 }
 
+// All 114 Quran.com chapter slugs (index 0 = Surah 1, index 113 = Surah 114)
+const QURAN_COM_SLUGS = [
+  'al-fatihah', 'al-baqarah', 'ali-imran', 'an-nisa', 'al-maidah', 'al-anam',
+  'al-araf', 'al-anfal', 'at-tawbah', 'yunus', 'hud', 'yusuf', 'ar-rad',
+  'ibrahim', 'al-hijr', 'an-nahl', 'al-isra', 'al-kahf', 'maryam', 'taha',
+  'al-anbya', 'al-hajj', 'al-muminun', 'an-nur', 'al-furqan', 'ash-shuara',
+  'an-naml', 'al-qasas', 'al-ankabut', 'ar-rum', 'luqman', 'as-sajdah',
+  'al-ahzab', 'saba', 'fatir', 'ya-sin', 'as-saffat', 'sad', 'az-zumar',
+  'ghafir', 'fussilat', 'ash-shuraa', 'az-zukhruf', 'ad-dukhan', 'al-jathiyah',
+  'al-ahqaf', 'muhammad', 'al-fath', 'al-hujurat', 'qaf', 'adh-dhariyat',
+  'at-tur', 'an-najm', 'al-qamar', 'ar-rahman', 'al-waqiah', 'al-hadid',
+  'al-mujadila', 'al-hashr', 'al-mumtahanah', 'as-saf', 'al-jumuah',
+  'al-munafiqun', 'at-taghabun', 'at-talaq', 'at-tahrim', 'al-mulk',
+  'al-qalam', 'al-haqqah', 'al-maarij', 'nuh', 'al-jinn', 'al-muzzammil',
+  'al-muddaththir', 'al-qiyamah', 'al-insan', 'al-mursalat', 'an-naba',
+  'an-naziat', 'abasa', 'at-takwir', 'al-infitar', 'al-mutaffifin',
+  'al-inshiqaq', 'al-buruj', 'at-tariq', 'al-ala', 'al-ghashiyah', 'al-fajr',
+  'al-balad', 'ash-shams', 'al-layl', 'ad-duhaa', 'ash-sharh', 'at-tin',
+  'al-alaq', 'al-qadr', 'al-bayyinah', 'az-zalzalah', 'al-adiyat', 'al-qariah',
+  'at-takathur', 'al-asr', 'al-humazah', 'al-fil', 'quraysh', 'al-maun',
+  'al-kawthar', 'al-kafirun', 'an-nasr', 'al-masad', 'al-ikhlas', 'al-falaq',
+  'an-nas',
+];
+
+const SLUG_TO_SURAH = new Map(
+  QURAN_COM_SLUGS.map((slug, idx) => [slug, idx + 1])
+);
+// Common alternate spellings/slugs used by quran.com
+SLUG_TO_SURAH.set('yasin', 36);
+SLUG_TO_SURAH.set('al-fatiha', 1);
+SLUG_TO_SURAH.set('aal-imran', 3);
+SLUG_TO_SURAH.set('al-imran', 3);
+SLUG_TO_SURAH.set('al-anbiya', 21);
+SLUG_TO_SURAH.set('ash-shura', 42);
+SLUG_TO_SURAH.set('ad-duha', 93);
+
 function extractSurahFromQuranUrl(url = '') {
   try {
     const u = new URL(url);
     if (u.hostname !== 'quran.com') return null;
     const segments = u.pathname.split('/').filter(Boolean);
     if (segments.length === 0) return null;
-    // Matches /18 or /18/10 or /en/18
-    for (const seg of segments) {
+    // Check numeric segments (/18, /18/10, /en/18) and slug segments (/al-baqarah, /en/al-kahf)
+    for (const rawSeg of segments) {
+      const seg = decodeURIComponent(rawSeg).toLowerCase();
       if (/^\d+$/.test(seg)) {
         const num = Number(seg);
         if (num >= 1 && num <= 114) return num;
+      }
+      if (SLUG_TO_SURAH.has(seg)) {
+        return SLUG_TO_SURAH.get(seg);
       }
     }
     return null;
   } catch {
     return null;
   }
+}
+
+async function getQuranTabSurah(quranTab) {
+  const fromUrl = extractSurahFromQuranUrl(quranTab?.url || '');
+  if (fromUrl !== null) return fromUrl;
+
+  if (quranTab?.id) {
+    try {
+      const resp = await chrome.tabs.sendMessage(quranTab.id, {
+        type: 'QURAN_SYNC_GET_PAGE_INFO',
+      });
+      if (resp?.ok && Number.isInteger(resp.surah)) {
+        return resp.surah;
+      }
+    } catch {
+      // Content script not ready yet
+    }
+  }
+  return null;
 }
 
 async function startSync(requestedYoutubeTabId = null) {
@@ -239,6 +300,8 @@ async function stopSync() {
       wsConnected: false,
       backendStatus: 'idle',
       pendingVerseAfterNav: null,
+      navigatingToSurah: null,
+      navigatingAt: 0,
     });
     return { ok: true, session: updated };
   }
@@ -315,22 +378,34 @@ async function handleAsrSyncMessage(msg) {
     if (quranTab && quranTab.id) {
       patch.quranTabId = quranTab.id;
       patch.quranTabUrl = quranTab.url || '';
-      const tabSurah = extractSurahFromQuranUrl(quranTab.url || '');
+      const tabSurah = await getQuranTabSurah(quranTab);
+      const isCurrentlyNavigatingToSameSurah =
+        session.navigatingToSurah === msg.surah &&
+        Date.now() - (session.navigatingAt || 0) < 8000;
 
       if (tabSurah !== msg.surah && settings.autoNavigate) {
-        const targetUrl = `https://quran.com/${msg.surah}`;
         patch.pendingVerseAfterNav = {
           surah: msg.surah,
           ayah: msg.ayah,
           surahName: msg.surah_name || '',
           confidence: msg.confidence || 0,
         };
+        if (isCurrentlyNavigatingToSameSurah) {
+          // Already navigating/redirecting to this Surah; don't trigger a reload loop
+          await updateSession(patch);
+          return;
+        }
+        const targetUrl = `https://quran.com/${msg.surah}`;
+        patch.navigatingToSurah = msg.surah;
+        patch.navigatingAt = Date.now();
         await updateSession(patch);
         await chrome.tabs.update(quranTab.id, { url: targetUrl });
         return;
       }
 
       if (tabSurah === msg.surah) {
+        patch.navigatingToSurah = null;
+        patch.pendingVerseAfterNav = null;
         await sendVerseToQuranTab(quranTab.id, {
           surah: msg.surah,
           ayah: msg.ayah,
@@ -353,9 +428,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     await updateSession({ quranTabUrl: tab.url || '' });
     if (session.pendingVerseAfterNav) {
       const pending = session.pendingVerseAfterNav;
-      const tabSurah = extractSurahFromQuranUrl(tab.url || '');
-      if (tabSurah === pending.surah) {
-        await updateSession({ pendingVerseAfterNav: null });
+      const tabSurah = await getQuranTabSurah(tab);
+      if (tabSurah === pending.surah || session.navigatingToSurah === pending.surah) {
+        await updateSession({ pendingVerseAfterNav: null, navigatingToSurah: null });
         await sendVerseToQuranTab(tabId, pending);
       }
     }
