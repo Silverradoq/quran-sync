@@ -3,15 +3,20 @@
 .qs-active-verse {
   position: relative;
   border-radius: 10px;
+  padding-inline: 14px;
+  margin-inline: -14px;
   background-color: rgba(16, 185, 129, 0.11) !important;
-  box-shadow: inset 4px 0 0 0 #10b981;
+  box-shadow:
+    inset 4px 0 0 0 #10b981,
+    0 0 0 1px rgba(16, 185, 129, 0.16);
   transition: background-color 0.3s ease, box-shadow 0.3s ease;
 }
 
 .qs-active-word {
   background-color: rgba(16, 185, 129, 0.22) !important;
   border-radius: 4px;
-  transition: background-color 0.25s ease;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .qs-resync-pill {
