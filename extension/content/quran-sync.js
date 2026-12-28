@@ -61,22 +61,26 @@
   function findVerseTargets(surah, ayah) {
     const key = `${surah}:${ayah}`;
 
-    // 1. Primary quran.com Translation View / verse container
-    const primary = document.querySelector(`[data-verse-key="${key}"]`);
-    if (primary) {
-      return { mode: 'verse', anchor: primary, elements: [primary] };
+    // 1. Translation View: exact verse card container (has data-testid="verse-S:A")
+    const translationCard = document.querySelector(`[data-testid="verse-${key}"]`);
+    if (translationCard) {
+      return { mode: 'verse', anchor: translationCard, elements: [translationCard] };
     }
 
-    // 2. Secondary testid selector
-    const testIdEl = document.querySelector(`[data-testid="verse-${key}"]`);
-    if (testIdEl) {
-      return { mode: 'verse', anchor: testIdEl, elements: [testIdEl] };
-    }
-
-    // 3. Reading / Mushaf View word-level spans
+    // 2. Reading / Mushaf View: highlight every word of the verse across all Mushaf lines
+    //    without breaking line justification or bleeding into neighboring verses on shared lines
     const words = Array.from(document.querySelectorAll(`[data-word-location^="${key}:"]`));
     if (words.length > 0) {
       return { mode: 'words', anchor: words[0], elements: words };
+    }
+
+    // 3. Generic [data-verse-key] fallback (collect ALL matching line segments, not just the first)
+    const verseNodes = Array.from(document.querySelectorAll(`[data-verse-key="${key}"]`));
+    if (verseNodes.length === 1) {
+      return { mode: 'verse', anchor: verseNodes[0], elements: verseNodes };
+    }
+    if (verseNodes.length > 1) {
+      return { mode: 'words', anchor: verseNodes[0], elements: verseNodes };
     }
 
     // 4. Legacy ID fallback
