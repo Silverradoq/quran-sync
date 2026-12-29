@@ -110,13 +110,15 @@ The script automatically generates `tokenizer.json` (which `faster-whisper` requ
 
 ### 4. Run the Local ASR Server
 
-**One-command launcher (recommended — auto-selects `faster-whisper` CT2 `int8` if converted):**
+**One-click launcher (recommended — auto-selects `faster-whisper` CT2 `int8` if converted):**
+
+- Double-click **`start.bat`** directly from Windows File Explorer, or run in PowerShell:
 
 ```powershell
 .\start.ps1
 ```
 
-Optional flags: `.\start.ps1 -Port 8765`, `.\start.ps1 -LazyLoad`, `.\start.ps1 -Engine transformers`, `.\start.ps1 -Reload`.
+Optional flags (supported by both `start.ps1` and `start.bat`): `-Port 8765`, `-LazyLoad`, `-Engine transformers`, `-Reload`.
 
 **Or launch manually (`faster-whisper` + CTranslate2 `int8`):**
 
