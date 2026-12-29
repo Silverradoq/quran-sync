@@ -112,13 +112,13 @@ The script automatically generates `tokenizer.json` (which `faster-whisper` requ
 
 **One-click launcher (recommended — auto-selects `faster-whisper` CT2 `int8` if converted):**
 
-- Double-click **`start.bat`** directly from Windows File Explorer, or run in PowerShell:
+- Double-click **`start-quran-sync.bat`** directly from Windows File Explorer, or run in PowerShell:
 
 ```powershell
 .\start.ps1
 ```
 
-Optional flags (supported by both `start.ps1` and `start.bat`): `-Port 8765`, `-LazyLoad`, `-Engine transformers`, `-Reload`.
+Optional flags (supported by both `start.ps1` and `start-quran-sync.bat`): `-Port 8765`, `-LazyLoad`, `-Engine transformers`, `-Reload`.
 
 **Or launch manually (`faster-whisper` + CTranslate2 `int8`):**
 
