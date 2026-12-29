@@ -295,6 +295,19 @@ class SequentialAyahMatcher:
 
         # Case 1: Initial lock (no current Surah yet)
         if self.current_surah is None:
+            # Require stronger confidence (0.62) for an unanchored initial lock so noisy
+            # non-Quranic hallucinations don't lock onto a random verse right after reset
+            if best.raw_score < max(self.min_confidence, 0.62):
+                return MatchResult(
+                    status="low_confidence",
+                    surah=None,
+                    ayah=None,
+                    confidence=best.raw_score,
+                    raw_score=best.raw_score,
+                    transcript_raw=transcript,
+                    transcript_normalized=query_text,
+                    reason="initial_lock_below_threshold",
+                )
             # If very short & ambiguous across multiple Surahs (e.g. "الم") without hint/lock, wait
             if (
                 len(query_words) <= 2
@@ -319,14 +332,53 @@ class SequentialAyahMatcher:
 
         # Case 2: Staying in the same Surah
         if best.verse.surah == self.current_surah:
-            self._pending_jump = None
-            return self._commit_match(
-                best.verse,
-                raw_score=best.raw_score,
-                confidence=min(1.0, best.biased_score),
+            ayah_delta = (
+                abs(best.verse.ayah - self.current_ayah)
+                if self.current_ayah is not None
+                else 0
+            )
+            # Local sequential neighborhood (within +/- 3 verses): commit immediately
+            if ayah_delta <= 3:
+                self._pending_jump = None
+                return self._commit_match(
+                    best.verse,
+                    raw_score=best.raw_score,
+                    confidence=min(1.0, best.biased_score),
+                    transcript_raw=transcript,
+                    transcript_norm=query_text,
+                    reason="same_surah_sequential",
+                )
+
+            # Distant within-Surah jump (> 3 verses away): gate noisy Whisper hallucinations
+            # while still allowing genuine YouTube seeking to re-anchor cleanly
+            if best.raw_score < self.cross_surah_min_confidence:
+                return MatchResult(
+                    status="low_confidence",
+                    surah=self.current_surah,
+                    ayah=self.current_ayah,
+                    confidence=best.raw_score,
+                    raw_score=best.raw_score,
+                    transcript_raw=transcript,
+                    transcript_normalized=query_text,
+                    reason="same_surah_distant_jump_below_threshold",
+                )
+
+            if best.raw_score >= 0.88 and len(query_words) >= 5:
+                self._pending_jump = None
+                return self._commit_match(
+                    best.verse,
+                    raw_score=best.raw_score,
+                    confidence=best.raw_score,
+                    transcript_raw=transcript,
+                    transcript_norm=query_text,
+                    reason="same_surah_seek_instant",
+                )
+
+            return self._handle_pending_jump(
+                best,
                 transcript_raw=transcript,
                 transcript_norm=query_text,
-                reason="same_surah_sequential",
+                reason="same_surah_seek_confirmation",
             )
 
         # Case 3: Candidate is in a DIFFERENT Surah (cross-Surah jump gating)

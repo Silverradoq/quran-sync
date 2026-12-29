@@ -382,3 +382,25 @@ class TestSequentialMatcher:
         r_17 = m_qamar.match(corpus.get_verse(54, 17).text_arabic)  # type: ignore[union-attr]
         assert r_17.status == "matched"
         assert (r_17.surah, r_17.ayah) == (54, 17)
+
+    def test_same_surah_distant_noisy_jump_is_suppressed_while_genuine_seek_works(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Low-confidence noisy Whisper hallucinations (e.g. 56-65%) must NOT jump
+        erratically to distant verses inside the same Surah, while a clear genuine
+        YouTube seek (high confidence long verse) still re-anchors cleanly.
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        matcher.anchor(3, 200)
+
+        # Garbled/noisy text loosely resembling words from Surah 3 should NOT jump away from 3:200
+        noisy = matcher.match("بحق بشك بالايمان والذين كفروا")
+        assert noisy.status == "low_confidence"
+        assert (noisy.surah, noisy.ayah) == (3, 200)
+
+        # Genuine seek to 3:185 (clear long verse) should re-anchor cleanly
+        v_185 = corpus.get_verse(3, 185)
+        assert v_185 is not None
+        seek = matcher.match(" ".join(v_185.words[:8]))
+        assert seek.status == "matched"
+        assert (seek.surah, seek.ayah) == (3, 185)
