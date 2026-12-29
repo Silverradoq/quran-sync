@@ -363,7 +363,20 @@ class SequentialAyahMatcher:
                     reason="same_surah_distant_jump_below_threshold",
                 )
 
-            if best.raw_score >= 0.88 and len(query_words) >= 5:
+            # Require uniqueness within the Surah before allowing an instant distant seek
+            # (prevents identical verses like 5:10 == 5:86 from jumping 75 verses backward)
+            best_other_same_surah_raw = 0.0
+            for cand in scored[1:]:
+                if cand.verse.surah == self.current_surah and cand.verse.ayah != best.verse.ayah:
+                    best_other_same_surah_raw = cand.raw_score
+                    break
+            same_surah_margin = best.raw_score - best_other_same_surah_raw
+
+            if (
+                best.raw_score >= 0.88
+                and len(query_words) >= 5
+                and same_surah_margin >= 0.12
+            ):
                 self._pending_jump = None
                 return self._commit_match(
                     best.verse,
@@ -529,7 +542,7 @@ class SequentialAyahMatcher:
 
         # 1. Local sequential window around current position
         if self.current_surah is not None and self.current_ayah is not None:
-            for delta in (-1, 0, 1, 2, 3):
+            for delta in (-2, -1, 0, 1, 2, 3, 4, 5):
                 v = self.corpus.get_verse(self.current_surah, self.current_ayah + delta)
                 if v is not None:
                     pool[v.index] = v
@@ -610,10 +623,16 @@ class SequentialAyahMatcher:
                     bias = 0.10  # Continuing or repeating current ayah
                 elif delta == 2:
                     bias = 0.06  # Fast recitation skipping a chunk
+                elif delta == 3:
+                    bias = 0.045  # Fast recitation skipping 2 chunks
                 elif delta == -1:
                     bias = 0.05  # Reciter re-reading previous ayah
+                elif delta > 3:
+                    # Smooth forward proximity tie-breaker (e.g. 5:86 beats 5:10 when near 5:82)
+                    bias = 0.02 + 0.02 / (1.0 + (delta - 3) * 0.25)
                 else:
-                    bias = 0.02  # Same surah elsewhere
+                    # Backward distant verse gets lower tie-breaker than forward proximity
+                    bias = 0.015 + 0.01 / (1.0 + abs(delta + 1) * 0.25)
         elif self.surah_hint is not None and verse.surah == self.surah_hint:
             bias = 0.06
 

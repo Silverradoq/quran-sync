@@ -404,3 +404,36 @@ class TestSequentialMatcher:
         seek = matcher.match(" ".join(v_185.words[:8]))
         assert seek.status == "matched"
         assert (seek.surah, seek.ayah) == (3, 185)
+
+    def test_same_surah_identical_verse_prefers_forward_proximity_not_earlier_index(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Surah Al-Ma'idah 5:10 and 5:86 are word-for-word identical
+        ('والذين كفروا وكذبوا باياتنا اولئك اصحاب الجحيم').
+        When anchored near 5:82..5:85, reciting this verse must pick 5:86 (or wait),
+        NEVER jumping 75 verses backward to 5:10!
+        """
+        v_86 = corpus.get_verse(5, 86)
+        v_10 = corpus.get_verse(5, 10)
+        assert v_86 is not None and v_10 is not None
+        assert v_86.text_normalized == v_10.text_normalized
+
+        # Anchored at 5:85 -> must match 5:86 directly
+        m1 = SequentialAyahMatcher(corpus)
+        m1.anchor(5, 85)
+        r1 = m1.match(v_86.text_arabic)
+        assert r1.status == "matched"
+        assert (r1.surah, r1.ayah) == (5, 86)
+
+        # Even if anchored 4 verses earlier at 5:82 -> forward proximity must prefer 5:86 over 5:10
+        # and NEVER jump backward to 5:10!
+        m2 = SequentialAyahMatcher(corpus)
+        m2.anchor(5, 82)
+        r2 = m2.match(v_86.text_arabic)
+        assert (r2.surah, r2.ayah) != (5, 10)
+        # Next verse 5:87 confirms cleanly at 5:87
+        v_87 = corpus.get_verse(5, 87)
+        assert v_87 is not None
+        r3 = m2.match(v_87.text_arabic)
+        assert r3.status == "matched"
+        assert (r3.surah, r3.ayah) == (5, 87)
