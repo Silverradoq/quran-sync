@@ -359,18 +359,24 @@ async function handleAsrSyncMessage(msg) {
     const settings = await getSettings();
     let quranTab = await findQuranTab(session.quranTabId);
     if (!quranTab && settings.autoNavigate) {
+      const targetUrl =
+        msg.ayah > 1
+          ? `https://quran.com/${msg.surah}?startingVerse=${msg.ayah}`
+          : `https://quran.com/${msg.surah}`;
       quranTab = await chrome.tabs.create({
-        url: `https://quran.com/${msg.surah}`,
+        url: targetUrl,
         active: false,
       });
       patch.quranTabId = quranTab.id;
-      patch.quranTabUrl = quranTab.url || `https://quran.com/${msg.surah}`;
+      patch.quranTabUrl = quranTab.url || targetUrl;
       patch.pendingVerseAfterNav = {
         surah: msg.surah,
         ayah: msg.ayah,
         surahName: msg.surah_name || '',
         confidence: msg.confidence || 0,
       };
+      patch.navigatingToSurah = msg.surah;
+      patch.navigatingAt = Date.now();
       await updateSession(patch);
       return;
     }
@@ -395,7 +401,10 @@ async function handleAsrSyncMessage(msg) {
           await updateSession(patch);
           return;
         }
-        const targetUrl = `https://quran.com/${msg.surah}`;
+        const targetUrl =
+          msg.ayah > 1
+            ? `https://quran.com/${msg.surah}?startingVerse=${msg.ayah}`
+            : `https://quran.com/${msg.surah}`;
         patch.navigatingToSurah = msg.surah;
         patch.navigatingAt = Date.now();
         await updateSession(patch);
@@ -579,14 +588,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
 
           // Navigate or scroll quran.com tab immediately
+          const jumpUrl =
+            ayah > 1
+              ? `https://quran.com/${surah}?startingVerse=${ayah}`
+              : `https://quran.com/${surah}`;
           let quranTab = await findQuranTab(session.quranTabId);
           if (!quranTab) {
             quranTab = await chrome.tabs.create({
-              url: `https://quran.com/${surah}`,
+              url: jumpUrl,
               active: false,
             });
             patch.quranTabId = quranTab.id;
-            patch.quranTabUrl = quranTab.url || `https://quran.com/${surah}`;
+            patch.quranTabUrl = quranTab.url || jumpUrl;
             patch.pendingVerseAfterNav = { surah, ayah, surahName: '', confidence: 1.0 };
             patch.navigatingToSurah = surah;
             patch.navigatingAt = Date.now();
@@ -603,7 +616,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             patch.navigatingToSurah = surah;
             patch.navigatingAt = Date.now();
             await updateSession(patch);
-            await chrome.tabs.update(quranTab.id, { url: `https://quran.com/${surah}` });
+            await chrome.tabs.update(quranTab.id, { url: jumpUrl });
           } else {
             patch.pendingVerseAfterNav = null;
             patch.navigatingToSurah = null;
@@ -613,6 +626,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               ayah,
               surahName: '',
               confidence: 1.0,
+              forceScroll: true,
             });
           }
 

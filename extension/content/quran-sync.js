@@ -29,6 +29,39 @@
   let pillEl = null;
   let liveRegionEl = null;
   let retryTimer = null;
+  let lastStartingVerseNav = { key: '', at: 0 };
+
+  function getMountedAyahRange(surah) {
+    let minAyah = Infinity;
+    let maxAyah = -Infinity;
+
+    const nodes = document.querySelectorAll('[data-verse-key], [data-word-location]');
+    for (const el of nodes) {
+      const raw = el.getAttribute('data-verse-key') || el.getAttribute('data-word-location') || '';
+      const parts = raw.split(':');
+      if (parts.length < 2) continue;
+      if (Number(parts[0]) !== surah) continue;
+      const a = Number(parts[1]);
+      if (Number.isInteger(a) && a > 0) {
+        if (a < minAyah) minAyah = a;
+        if (a > maxAyah) maxAyah = a;
+      }
+    }
+    if (minAyah === Infinity) return null;
+    return { minAyah, maxAyah };
+  }
+
+  function navigateToStartingVerse(surah, ayah) {
+    const key = `${surah}:${ayah}`;
+    // Guard against repeat navigation loops for the same verse
+    if (lastStartingVerseNav.key === key && Date.now() - lastStartingVerseNav.at < 8000) {
+      return;
+    }
+    lastStartingVerseNav = { key, at: Date.now() };
+    const url = new URL(window.location.href);
+    url.searchParams.set('startingVerse', String(ayah));
+    window.location.assign(url.toString());
+  }
 
   /**
    * Promise-aware smooth scrollIntoView (Modern Web Guidance scroll-completion-effects)
@@ -162,11 +195,45 @@
 
     const target = findVerseTargets(verse.surah, verse.ayah);
     if (!target) {
-      // Next.js client navigation may still be rendering verses — retry briefly
+      // Check if we're on the right Surah but react-virtuoso hasn't mounted this verse yet
+      const mountedRange = getMountedAyahRange(verse.surah);
+      const isPaused = !forceScroll && Date.now() < manualPauseUntil;
+
+      if (mountedRange && !isPaused) {
+        const distanceBelow = verse.ayah - mountedRange.maxAyah;
+        const distanceAbove = mountedRange.minAyah - verse.ayah;
+        const distance = Math.max(distanceBelow, distanceAbove);
+
+        // Large jump (> 15 verses off-screen): let quran.com jump directly via ?startingVerse=
+        if (distance > 15 && attempt >= 1) {
+          navigateToStartingVerse(verse.surah, verse.ayah);
+          return;
+        }
+
+        // Nearby off-screen verse (1-15 verses away): step-scroll to trigger react-virtuoso rendering
+        if (distance > 0 && attempt < 8) {
+          const direction = distanceBelow > 0 ? 1 : -1;
+          programmaticScrolling = true;
+          window.scrollBy({
+            top: direction * Math.round(window.innerHeight * 0.8),
+            behavior: 'auto',
+          });
+          retryTimer = setTimeout(() => {
+            programmaticScrolling = false;
+            syncToVerse(verse, { forceScroll, attempt: attempt + 1 });
+          }, 220);
+          return;
+        }
+      }
+
+      // Page may still be hydrating after Next.js navigation — retry briefly
       if (attempt < 10) {
         retryTimer = setTimeout(() => {
           syncToVerse(verse, { forceScroll, attempt: attempt + 1 });
         }, 350);
+      } else if (mountedRange && !isPaused) {
+        // Final fallback if step-scrolling couldn't reach it
+        navigateToStartingVerse(verse.surah, verse.ayah);
       }
       return;
     }
@@ -272,12 +339,15 @@
     }
 
     if (msg.type === 'QURAN_SYNC_VERSE') {
-      syncToVerse({
-        surah: msg.surah,
-        ayah: msg.ayah,
-        surahName: msg.surahName || '',
-        confidence: msg.confidence || 0,
-      });
+      syncToVerse(
+        {
+          surah: msg.surah,
+          ayah: msg.ayah,
+          surahName: msg.surahName || '',
+          confidence: msg.confidence || 0,
+        },
+        { forceScroll: Boolean(msg.forceScroll) }
+      );
       sendResponse({ ok: true });
       return false;
     }
