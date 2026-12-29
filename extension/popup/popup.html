@@ -45,6 +45,37 @@
       </div>
     </section>
 
+    <section class="jump-card">
+      <div class="jump-header">
+        <span class="verse-label">Manual Jump / Re-anchor</span>
+        <button type="button" class="ghost-btn" id="resetMatcherBtn" title="Clear current verse lock and re-detect">Reset</button>
+      </div>
+      <form class="jump-form" id="jumpForm">
+        <input
+          type="number"
+          id="jumpSurahInput"
+          class="jump-input"
+          min="1"
+          max="114"
+          placeholder="Surah"
+          aria-label="Surah number (1 to 114)"
+          required
+        />
+        <span class="jump-sep">:</span>
+        <input
+          type="number"
+          id="jumpAyahInput"
+          class="jump-input"
+          min="1"
+          max="286"
+          placeholder="Ayah"
+          aria-label="Ayah number"
+          value="1"
+        />
+        <button type="submit" class="secondary-btn" id="jumpBtn">Jump</button>
+      </form>
+    </section>
+
     <section class="controls">
       <label class="toggle-row">
         <span>Auto-Navigate on Surah Change</span>

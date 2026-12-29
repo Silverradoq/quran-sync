@@ -138,6 +138,40 @@ class SequentialAyahMatcher:
         self.locked_surah = surah
         self._pending_jump = None
 
+    def anchor(self, surah: int, ayah: int = 1) -> MatchResult:
+        """Manually anchor the matcher to a verified (surah, ayah) position."""
+        surah_info = self.corpus.get_surah(surah)
+        if surah_info is None:
+            raise ValueError(f"Invalid surah number: {surah} (expected 1..114)")
+        verse = self.corpus.get_verse(surah, ayah)
+        if verse is None:
+            raise ValueError(
+                f"Invalid ayah {ayah} for Surah {surah} ({surah_info.name_simple} has {surah_info.verses_count} Ayat)"
+            )
+
+        prev_surah = self.current_surah
+        prev_ayah = self.current_ayah
+        self.current_surah = surah
+        self.current_ayah = ayah
+        self.last_matched_words = []
+        self._pending_jump = None
+        self._hint_fresh = False
+        if self.locked_surah is not None and self.locked_surah != surah:
+            self.locked_surah = surah
+
+        return MatchResult(
+            status="matched",
+            surah=surah,
+            ayah=ayah,
+            surah_name=surah_info.name_simple,
+            surah_name_arabic=surah_info.name_arabic,
+            confidence=1.0,
+            raw_score=1.0,
+            surah_changed=prev_surah != surah,
+            ayah_changed=(prev_surah != surah) or (prev_ayah != ayah),
+            reason="manual_anchor",
+        )
+
     def match(self, transcript: str) -> MatchResult:
         """Match an ASR transcript chunk against the verified Quran corpus."""
         norm = normalize_arabic(transcript)

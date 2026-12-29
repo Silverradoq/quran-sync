@@ -13,6 +13,11 @@ const els = {
   youtubeTabInfo: document.getElementById('youtubeTabInfo'),
   quranTabInfo: document.getElementById('quranTabInfo'),
   openQuranBtn: document.getElementById('openQuranBtn'),
+  jumpForm: document.getElementById('jumpForm'),
+  jumpSurahInput: document.getElementById('jumpSurahInput'),
+  jumpAyahInput: document.getElementById('jumpAyahInput'),
+  jumpBtn: document.getElementById('jumpBtn'),
+  resetMatcherBtn: document.getElementById('resetMatcherBtn'),
   autoNavigateToggle: document.getElementById('autoNavigateToggle'),
   lockSurahToggle: document.getElementById('lockSurahToggle'),
   errorBanner: document.getElementById('errorBanner'),
@@ -172,6 +177,47 @@ els.lockSurahToggle.addEventListener('change', async () => {
 els.openQuranBtn.addEventListener('click', async () => {
   await chrome.runtime.sendMessage({ type: 'OPEN_QURAN_TAB' });
   await refreshState();
+});
+
+els.jumpForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const surah = Number(els.jumpSurahInput.value);
+  const ayah = Number(els.jumpAyahInput.value || 1);
+  if (!Number.isInteger(surah) || surah < 1 || surah > 114) {
+    els.errorBanner.textContent = 'Enter a valid Surah number (1–114).';
+    els.errorBanner.hidden = false;
+    return;
+  }
+
+  els.jumpBtn.disabled = true;
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: 'MANUAL_JUMP',
+      surah,
+      ayah: Number.isInteger(ayah) && ayah >= 1 ? ayah : 1,
+    });
+    if (!resp?.ok && resp?.error) {
+      els.errorBanner.textContent = resp.error;
+      els.errorBanner.hidden = false;
+    } else {
+      els.errorBanner.hidden = true;
+    }
+  } finally {
+    els.jumpBtn.disabled = false;
+    await refreshState();
+  }
+});
+
+els.resetMatcherBtn.addEventListener('click', async () => {
+  els.resetMatcherBtn.disabled = true;
+  try {
+    await chrome.runtime.sendMessage({ type: 'RESET_MATCHER' });
+    els.jumpSurahInput.value = '';
+    els.jumpAyahInput.value = '1';
+  } finally {
+    els.resetMatcherBtn.disabled = false;
+    await refreshState();
+  }
 });
 
 chrome.runtime.onMessage.addListener((msg) => {

@@ -138,6 +138,20 @@ async def ws_sync(websocket: WebSocket) -> None:
                 elif msg_type == "reset":
                     matcher.reset()
                     await websocket.send_json({"type": "reset_ack"})
+                elif msg_type == "anchor":
+                    try:
+                        surah_val = int(payload["surah"])
+                        ayah_val = int(payload.get("ayah", 1))
+                        res = matcher.anchor(surah_val, ayah_val)
+                    except (KeyError, TypeError, ValueError) as exc:
+                        await websocket.send_json(
+                            {
+                                "type": "error",
+                                "message": f"Invalid anchor: {exc}",
+                            }
+                        )
+                        continue
+                    await websocket.send_json({"type": "anchor_ack", **res.to_dict()})
                 elif msg_type == "config":
                     if "surah_hint" in payload:
                         resolved = matcher.set_surah_hint(payload["surah_hint"])

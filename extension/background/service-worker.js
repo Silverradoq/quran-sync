@@ -539,6 +539,120 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         }
 
+        case 'MANUAL_JUMP': {
+          const surah = Number(msg.surah);
+          const ayah = Number(msg.ayah || 1);
+          if (!Number.isInteger(surah) || surah < 1 || surah > 114) {
+            sendResponse({ ok: false, error: 'Surah must be a number between 1 and 114.' });
+            break;
+          }
+          if (!Number.isInteger(ayah) || ayah < 1 || ayah > 286) {
+            sendResponse({ ok: false, error: 'Ayah must be a valid verse number (1–286).' });
+            break;
+          }
+
+          const [session, settings] = await Promise.all([getSession(), getSettings()]);
+          const patch = {
+            currentSurah: surah,
+            currentAyah: ayah,
+            surahName: `Surah ${surah}`,
+            surahNameArabic: '',
+            confidence: 1.0,
+            lastError: '',
+          };
+          if (settings.lockCurrentSurah) {
+            patch.lockedSurah = surah;
+          }
+
+          // Re-anchor live backend matcher if syncing
+          if (session.syncState === 'syncing') {
+            chrome.runtime
+              .sendMessage({
+                target: 'offscreen',
+                type: 'OFFSCREEN_ANCHOR',
+                surah,
+                ayah,
+              })
+              .catch(() => {});
+            await chrome.action.setBadgeText({ text: `${surah}:${ayah}`.slice(0, 4) });
+            await chrome.action.setBadgeBackgroundColor({ color: '#059669' });
+          }
+
+          // Navigate or scroll quran.com tab immediately
+          let quranTab = await findQuranTab(session.quranTabId);
+          if (!quranTab) {
+            quranTab = await chrome.tabs.create({
+              url: `https://quran.com/${surah}`,
+              active: false,
+            });
+            patch.quranTabId = quranTab.id;
+            patch.quranTabUrl = quranTab.url || `https://quran.com/${surah}`;
+            patch.pendingVerseAfterNav = { surah, ayah, surahName: '', confidence: 1.0 };
+            patch.navigatingToSurah = surah;
+            patch.navigatingAt = Date.now();
+            await updateSession(patch);
+            sendResponse({ ok: true });
+            break;
+          }
+
+          patch.quranTabId = quranTab.id;
+          patch.quranTabUrl = quranTab.url || '';
+          const tabSurah = await getQuranTabSurah(quranTab);
+          if (tabSurah !== surah) {
+            patch.pendingVerseAfterNav = { surah, ayah, surahName: '', confidence: 1.0 };
+            patch.navigatingToSurah = surah;
+            patch.navigatingAt = Date.now();
+            await updateSession(patch);
+            await chrome.tabs.update(quranTab.id, { url: `https://quran.com/${surah}` });
+          } else {
+            patch.pendingVerseAfterNav = null;
+            patch.navigatingToSurah = null;
+            await updateSession(patch);
+            await sendVerseToQuranTab(quranTab.id, {
+              surah,
+              ayah,
+              surahName: '',
+              confidence: 1.0,
+            });
+          }
+
+          sendResponse({ ok: true });
+          break;
+        }
+
+        case 'RESET_MATCHER': {
+          const session = await getSession();
+          if (session.syncState === 'syncing') {
+            chrome.runtime
+              .sendMessage({ target: 'offscreen', type: 'OFFSCREEN_RESET' })
+              .catch(() => {});
+            await chrome.action.setBadgeText({ text: 'LIVE' });
+            await chrome.action.setBadgeBackgroundColor({ color: '#10b981' });
+          } else {
+            await chrome.action.setBadgeText({ text: '' });
+          }
+
+          const quranTab = await findQuranTab(session.quranTabId);
+          if (quranTab?.id) {
+            chrome.tabs.sendMessage(quranTab.id, { type: 'QURAN_SYNC_CLEAR' }).catch(() => {});
+          }
+
+          await updateSession({
+            currentSurah: null,
+            currentAyah: null,
+            surahName: '',
+            surahNameArabic: '',
+            confidence: 0,
+            lastTranscript: '',
+            lastError: '',
+            pendingVerseAfterNav: null,
+            navigatingToSurah: null,
+            navigatingAt: 0,
+          });
+          sendResponse({ ok: true });
+          break;
+        }
+
         case 'YOUTUBE_CONTEXT_UPDATE': {
           const session = await getSession();
           if (
@@ -574,6 +688,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
         case 'OFFSCREEN_ASR_EVENT': {
           await handleAsrSyncMessage(msg.payload || {});
+          sendResponse({ ok: true });
+          break;
+        }
+
+        case 'OFFSCREEN_ANCHOR_ACK': {
+          const p = msg.payload || {};
+          if (p.surah && p.ayah) {
+            await updateSession({
+              currentSurah: p.surah,
+              currentAyah: p.ayah,
+              surahName: p.surah_name || '',
+              surahNameArabic: p.surah_name_arabic || '',
+              confidence: p.confidence || 1.0,
+              lastError: '',
+            });
+          }
           sendResponse({ ok: true });
           break;
         }

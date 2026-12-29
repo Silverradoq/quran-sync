@@ -127,5 +127,23 @@ def test_websocket_sync_protocol_and_silence_gating() -> None:
             ws.send_json({"type": "config", "locked_surah": None})
             assert ws.receive_json() == {"type": "lock_ack", "locked_surah": None}
 
+            # Invalid anchor returns an error without dropping the socket
+            ws.send_json({"type": "anchor", "surah": 1, "ayah": 99})
+            anchor_err = ws.receive_json()
+            assert anchor_err["type"] == "error"
+            assert "Invalid anchor" in anchor_err["message"]
+
+            ws.send_json({"type": "anchor", "surah": "abc", "ayah": 1})
+            anchor_err_str = ws.receive_json()
+            assert anchor_err_str["type"] == "error"
+            assert "Invalid anchor" in anchor_err_str["message"]
+
+            # Valid anchor re-anchors matcher to 2:255 (Ayat al-Kursi)
+            ws.send_json({"type": "anchor", "surah": 2, "ayah": 255})
+            anchor_ack = ws.receive_json()
+            assert anchor_ack["type"] == "anchor_ack"
+            assert (anchor_ack["surah"], anchor_ack["ayah"]) == (2, 255)
+            assert anchor_ack["verse_key"] == "2:255"
+
             ws.send_json({"type": "reset"})
             assert ws.receive_json() == {"type": "reset_ack"}

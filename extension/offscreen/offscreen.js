@@ -69,6 +69,8 @@ function connectWebSocket() {
       const payload = JSON.parse(event.data);
       if (payload.type === 'sync' || payload.type === 'status') {
         notifyServiceWorker({ type: 'OFFSCREEN_ASR_EVENT', payload });
+      } else if (payload.type === 'anchor_ack') {
+        notifyServiceWorker({ type: 'OFFSCREEN_ANCHOR_ACK', payload });
       } else if (payload.type === 'error') {
         notifyServiceWorker({
           type: 'OFFSCREEN_WS_STATUS',
@@ -220,6 +222,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           configPayload.locked_surah = msg.lockedSurah;
         }
         sendWsJson(configPayload);
+        sendResponse({ ok: true });
+      } else if (msg.type === 'OFFSCREEN_ANCHOR') {
+        sendWsJson({ type: 'anchor', surah: msg.surah, ayah: msg.ayah });
+        sendResponse({ ok: true });
+      } else if (msg.type === 'OFFSCREEN_RESET') {
+        sendWsJson({ type: 'reset' });
         sendResponse({ ok: true });
       } else {
         sendResponse({ ok: false, error: `Unknown offscreen message: ${msg.type}` });
