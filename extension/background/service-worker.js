@@ -486,12 +486,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       switch (msg.type) {
         case 'GET_STATE': {
           const [session, settings] = await Promise.all([getSession(), getSettings()]);
-          const ytTab = await findYouTubeTab(session.youtubeTabId);
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          const activeYt =
+            activeTab && activeTab.url && activeTab.url.startsWith('https://www.youtube.com')
+              ? {
+                  id: activeTab.id,
+                  title: cleanYouTubeTitle(activeTab.title || ''),
+                  url: activeTab.url || '',
+                }
+              : null;
+          // When idle, prefer the currently active YouTube tab over an old bound tab
+          const ytTab =
+            session.syncState === 'syncing'
+              ? await findYouTubeTab(session.youtubeTabId)
+              : await findYouTubeTab(activeYt?.id || session.youtubeTabId);
           const quranTab = await findQuranTab(session.quranTabId);
           sendResponse({
             ok: true,
             session,
             settings,
+            activeYoutubeTab: activeYt,
             detectedYoutubeTab: ytTab
               ? { id: ytTab.id, title: cleanYouTubeTitle(ytTab.title || ''), url: ytTab.url || '' }
               : null,
@@ -510,6 +524,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
         case 'STOP_SYNC': {
           const result = await stopSync();
+          sendResponse(result);
+          break;
+        }
+
+        case 'SWITCH_YOUTUBE_TAB': {
+          const targetId = msg.youtubeTabId;
+          if (!targetId) {
+            sendResponse({ ok: false, error: 'No target YouTube tab specified.' });
+            break;
+          }
+          await stopSync();
+          await updateSession({
+            currentSurah: null,
+            currentAyah: null,
+            surahName: '',
+            surahNameArabic: '',
+            confidence: 0,
+            lastTranscript: '',
+            lockedSurah: null,
+            pendingVerseAfterNav: null,
+            navigatingToSurah: null,
+            navigatingAt: 0,
+          });
+          const result = await startSync(targetId);
           sendResponse(result);
           break;
         }

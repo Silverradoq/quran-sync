@@ -11,6 +11,7 @@ const els = {
   surahName: document.getElementById('surahName'),
   transcriptPreview: document.getElementById('transcriptPreview'),
   youtubeTabInfo: document.getElementById('youtubeTabInfo'),
+  switchYoutubeBtn: document.getElementById('switchYoutubeBtn'),
   quranTabInfo: document.getElementById('quranTabInfo'),
   openQuranBtn: document.getElementById('openQuranBtn'),
   jumpForm: document.getElementById('jumpForm'),
@@ -51,6 +52,7 @@ function normalizeBackendUrls(raw) {
 let currentSession = null;
 let currentSettings = null;
 let detectedYoutubeTab = null;
+let activeYoutubeTab = null;
 
 async function checkBackendHealth(httpUrl) {
   try {
@@ -108,8 +110,21 @@ function renderState(session, settings, ytTab, quranTab) {
   els.transcriptPreview.textContent = session.lastTranscript || '';
 
   // Bound tabs
-  const ytTitle = session.youtubeTabTitle || ytTab?.title || '';
+  const ytTitle = isSyncing
+    ? session.youtubeTabTitle || ytTab?.title || ''
+    : activeYoutubeTab?.title || ytTab?.title || session.youtubeTabTitle || '';
   els.youtubeTabInfo.textContent = ytTitle || 'Open a YouTube tab';
+
+  // Show one-click "Switch" button when syncing a different YouTube tab than the active one
+  const canSwitch =
+    isSyncing &&
+    activeYoutubeTab &&
+    activeYoutubeTab.id &&
+    activeYoutubeTab.id !== session.youtubeTabId;
+  els.switchYoutubeBtn.hidden = !canSwitch;
+  if (canSwitch) {
+    els.switchYoutubeBtn.title = `Switch capture to: ${activeYoutubeTab.title}`;
+  }
 
   const qUrl = session.quranTabUrl || quranTab?.url || '';
   if (qUrl) {
@@ -168,9 +183,32 @@ function renderState(session, settings, ytTab, quranTab) {
 async function refreshState() {
   const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
   if (!resp?.ok) return;
+  activeYoutubeTab = resp.activeYoutubeTab || null;
   renderState(resp.session, resp.settings, resp.detectedYoutubeTab, resp.detectedQuranTab);
   await checkBackendHealth(resp.settings.backendHttpUrl);
 }
+
+els.switchYoutubeBtn.addEventListener('click', async () => {
+  if (!activeYoutubeTab?.id) return;
+  els.switchYoutubeBtn.disabled = true;
+  els.switchYoutubeBtn.textContent = 'Switching…';
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: 'SWITCH_YOUTUBE_TAB',
+      youtubeTabId: activeYoutubeTab.id,
+    });
+    if (!resp?.ok && resp?.error) {
+      els.errorBanner.textContent = resp.error;
+      els.errorBanner.hidden = false;
+    } else {
+      els.errorBanner.hidden = true;
+    }
+  } finally {
+    els.switchYoutubeBtn.disabled = false;
+    els.switchYoutubeBtn.textContent = 'Switch';
+    await refreshState();
+  }
+});
 
 els.syncToggleBtn.addEventListener('click', async () => {
   if (!currentSession) return;
