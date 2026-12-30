@@ -420,6 +420,7 @@ async function handleAsrSyncMessage(msg) {
           ayah: msg.ayah,
           surahName: msg.surah_name || '',
           confidence: msg.confidence || 0,
+          upcomingAyah: msg.upcoming_ayah || null,
         });
       }
     }

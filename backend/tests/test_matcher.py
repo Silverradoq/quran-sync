@@ -437,3 +437,27 @@ class TestSequentialMatcher:
         r3 = m2.match(v_87.text_arabic)
         assert r3.status == "matched"
         assert (r3.surah, r3.ayah) == (5, 87)
+
+    def test_early_next_ayah_head_advance_and_upcoming_ayah_prescroll(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """1) Reaching the closing words of verse A emits upcoming_ayah = A+1 for pre-scroll.
+        2) As soon as the tail of the chunk contains the first 2 words of A+1 (even while
+           most of the chunk is still the end of A), advance immediately to A+1.
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        v1 = corpus.get_verse(18, 1)
+        v2 = corpus.get_verse(18, 2)
+        assert v1 is not None and v2 is not None
+
+        # Anchor on 18:1 -> closing words of 18:1 should emit upcoming_ayah = 2
+        r1 = matcher.match(v1.text_arabic)
+        assert (r1.surah, r1.ayah) == (18, 1)
+        assert r1.upcoming_ayah == 2
+
+        # Chunk is 5 closing words of 18:1 + only the first 2 opening words of 18:2
+        early_chunk = " ".join(v1.words[-5:] + v2.words[:2])
+        r2 = matcher.match(early_chunk)
+        assert r2.status == "matched"
+        assert (r2.surah, r2.ayah) == (18, 2)
+        assert r2.reason == "early_next_ayah_head"

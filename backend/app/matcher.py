@@ -42,6 +42,7 @@ class MatchResult:
     transcript_normalized: str = ""
     formula: str | None = None
     reason: str = ""
+    upcoming_ayah: int | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -55,6 +56,7 @@ class MatchResult:
             "raw_score": round(self.raw_score, 3),
             "surah_changed": self.surah_changed,
             "ayah_changed": self.ayah_changed,
+            "upcoming_ayah": self.upcoming_ayah,
             "transcript": self.transcript_raw,
             "formula": self.formula,
             "reason": self.reason,
@@ -254,6 +256,21 @@ class SequentialAyahMatcher:
                 transcript_raw=transcript,
                 transcript_normalized=norm,
                 reason="no_words_after_strip",
+            )
+
+        # Fast boundary check: if the chunk spans end(A) + first 2-3 words of (A+1),
+        # advance to A+1 immediately without waiting for A+1 to dominate the full window.
+        early_next = self._detect_early_next_ayah(query_words)
+        if early_next is not None:
+            next_v, head_sim = early_next
+            self._pending_jump = None
+            return self._commit_match(
+                next_v,
+                raw_score=head_sim,
+                confidence=min(1.0, head_sim),
+                transcript_raw=transcript,
+                transcript_norm=query_text,
+                reason="early_next_ayah_head",
             )
 
         # Build candidate pool
@@ -522,6 +539,7 @@ class SequentialAyahMatcher:
             self._hint_fresh = False
 
         surah_info = self.corpus.get_surah(verse.surah)
+        upcoming = self._detect_upcoming_ayah(verse, transcript_norm.split())
         return MatchResult(
             status="matched",
             surah=verse.surah,
@@ -535,7 +553,58 @@ class SequentialAyahMatcher:
             transcript_raw=transcript_raw,
             transcript_normalized=transcript_norm,
             reason=reason,
+            upcoming_ayah=upcoming,
         )
+
+    def _detect_early_next_ayah(
+        self, query_words: list[str]
+    ) -> tuple[VerseRecord, float] | None:
+        """Detect when the trailing 2-3 words of a chunk already match the opening
+        words of A+1 while the prefix matches the end of A.
+        """
+        if self.current_surah is None or self.current_ayah is None:
+            return None
+        curr_v = self.corpus.get_verse(self.current_surah, self.current_ayah)
+        next_v = self.corpus.get_verse(self.current_surah, self.current_ayah + 1)
+        if curr_v is None or next_v is None:
+            return None
+        if len(query_words) < 3 or len(next_v.words) < 2:
+            return None
+
+        max_k = min(3, len(next_v.words), len(query_words) - 1)
+        for k in range(max_k, 1, -1):
+            query_tail = " ".join(query_words[-k:])
+            next_head = " ".join(next_v.words[:k])
+            head_sim = fuzz.ratio(query_tail, next_head) / 100.0
+            if head_sim < 0.82:
+                continue
+
+            prefix_text = " ".join(query_words[:-k])
+            curr_tail = " ".join(curr_v.words[-min(len(curr_v.words), len(query_words) + 2):])
+            prefix_sim = fuzz.partial_ratio(prefix_text, curr_tail) / 100.0
+            if prefix_sim >= 0.68:
+                return next_v, head_sim
+
+        return None
+
+    def _detect_upcoming_ayah(
+        self, verse: VerseRecord, query_words: list[str]
+    ) -> int | None:
+        """Return A+1 when the reciter has reached the closing words of verse A,
+        allowing the UI to pre-scroll A+1 into view before it begins.
+        """
+        if len(verse.words) < 4 or len(query_words) < 2:
+            return None
+        next_v = self.corpus.get_verse(verse.surah, verse.ayah + 1)
+        if next_v is None:
+            return None
+
+        tail_k = min(3, len(query_words), len(verse.words))
+        q_tail = " ".join(query_words[-tail_k:])
+        v_tail = " ".join(verse.words[-tail_k:])
+        if fuzz.ratio(q_tail, v_tail) / 100.0 >= 0.78:
+            return next_v.ayah
+        return None
 
     def _gather_candidates(self, query_words: list[str]) -> list[VerseRecord]:
         pool: dict[int, VerseRecord] = {}

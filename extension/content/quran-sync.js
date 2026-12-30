@@ -251,10 +251,24 @@
     }
 
     hideResyncPill();
+
+    // If the reciter is at the closing words of verse A and A+1 is below the fold,
+    // gently pre-scroll A+1 into view while keeping the green highlight on A.
+    let scrollAnchor = target.anchor;
+    if (!forceScroll && verse.upcomingAyah) {
+      const nextTarget = findVerseTargets(verse.surah, verse.upcomingAyah);
+      if (nextTarget) {
+        const nextRect = nextTarget.anchor.getBoundingClientRect();
+        if (nextRect.top > window.innerHeight * 0.62) {
+          scrollAnchor = nextTarget.anchor;
+        }
+      }
+    }
+
     const scrollId = ++currentScrollId;
     programmaticScrolling = true;
     try {
-      await scrollIntoViewAsync(target.anchor, {
+      await scrollIntoViewAsync(scrollAnchor, {
         behavior: 'smooth',
         block: 'center',
         inline: 'nearest',
@@ -345,6 +359,7 @@
           ayah: msg.ayah,
           surahName: msg.surahName || '',
           confidence: msg.confidence || 0,
+          upcomingAyah: msg.upcomingAyah || null,
         },
         { forceScroll: Boolean(msg.forceScroll) }
       );
