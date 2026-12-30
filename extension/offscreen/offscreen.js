@@ -229,6 +229,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       } else if (msg.type === 'OFFSCREEN_RESET') {
         sendWsJson({ type: 'reset' });
         sendResponse({ ok: true });
+      } else if (msg.type === 'OFFSCREEN_SET_WS_URL') {
+        if (msg.wsUrl && msg.wsUrl !== wsUrl) {
+          wsUrl = msg.wsUrl;
+          clearTimeout(reconnectTimer);
+          if (ws) {
+            try {
+              ws.close(1000, 'Backend URL changed');
+            } catch {}
+            ws = null;
+          }
+          if (isRunning) {
+            connectWebSocket();
+          }
+        }
+        sendResponse({ ok: true });
       } else {
         sendResponse({ ok: false, error: `Unknown offscreen message: ${msg.type}` });
       }

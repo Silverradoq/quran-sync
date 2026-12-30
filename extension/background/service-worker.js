@@ -534,6 +534,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 lockedSurah,
               })
               .catch(() => {});
+
+            if (next.backendWsUrl && next.backendWsUrl !== current.backendWsUrl) {
+              chrome.runtime
+                .sendMessage({
+                  target: 'offscreen',
+                  type: 'OFFSCREEN_SET_WS_URL',
+                  wsUrl: next.backendWsUrl,
+                })
+                .catch(() => {});
+            }
           }
           sendResponse({ ok: true, settings: next, lockedSurah });
           break;

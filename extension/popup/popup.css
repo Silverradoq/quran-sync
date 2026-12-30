@@ -104,7 +104,8 @@ body {
 .verse-card,
 .tabs-card,
 .jump-card,
-.controls {
+.controls,
+.backend-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -282,6 +283,43 @@ body {
 .ghost-btn:hover {
   color: var(--text);
   background: rgba(148, 163, 184, 0.14);
+}
+
+.backend-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.backend-summary::-webkit-details-marker {
+  display: none;
+}
+
+.backend-host-preview {
+  font-size: 11.5px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 175px;
+}
+
+.backend-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.backend-input {
+  width: auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
 }
 
 .toggle-row {

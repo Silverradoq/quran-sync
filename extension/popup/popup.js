@@ -20,9 +20,33 @@ const els = {
   resetMatcherBtn: document.getElementById('resetMatcherBtn'),
   autoNavigateToggle: document.getElementById('autoNavigateToggle'),
   lockSurahToggle: document.getElementById('lockSurahToggle'),
+  backendHostPreview: document.getElementById('backendHostPreview'),
+  backendUrlForm: document.getElementById('backendUrlForm'),
+  backendUrlInput: document.getElementById('backendUrlInput'),
+  saveBackendBtn: document.getElementById('saveBackendBtn'),
+  resetBackendBtn: document.getElementById('resetBackendBtn'),
   errorBanner: document.getElementById('errorBanner'),
   syncToggleBtn: document.getElementById('syncToggleBtn'),
 };
+
+const DEFAULT_BACKEND_HTTP = 'http://127.0.0.1:8765';
+
+function normalizeBackendUrls(raw) {
+  let trimmed = (raw || '').trim();
+  if (!trimmed) throw new Error('Enter a backend URL (e.g. http://127.0.0.1:8765).');
+  if (!/^https?:\/\//i.test(trimmed)) {
+    trimmed = `http://${trimmed}`;
+  }
+  const u = new URL(trimmed);
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw new Error('Backend URL must start with http:// or https://');
+  }
+  const basePath = u.pathname.replace(/\/+$/, '');
+  const httpUrl = `${u.protocol}//${u.host}${basePath}`;
+  const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${wsProto}//${u.host}${basePath}/ws/sync`;
+  return { backendHttpUrl: httpUrl, backendWsUrl: wsUrl, hostLabel: u.host };
+}
 
 let currentSession = null;
 let currentSettings = null;
@@ -101,10 +125,19 @@ function renderState(session, settings, ytTab, quranTab) {
     els.openQuranBtn.hidden = false;
   }
 
-  // Toggles
+  // Toggles & backend URL
   if (currentSettings) {
     els.autoNavigateToggle.checked = Boolean(currentSettings.autoNavigate);
     els.lockSurahToggle.checked = Boolean(currentSettings.lockCurrentSurah);
+    const httpUrl = currentSettings.backendHttpUrl || DEFAULT_BACKEND_HTTP;
+    if (document.activeElement !== els.backendUrlInput) {
+      els.backendUrlInput.value = httpUrl;
+    }
+    try {
+      els.backendHostPreview.textContent = new URL(httpUrl).host;
+    } catch {
+      els.backendHostPreview.textContent = httpUrl;
+    }
   }
 
   // Error banner
@@ -218,6 +251,49 @@ els.resetMatcherBtn.addEventListener('click', async () => {
     els.resetMatcherBtn.disabled = false;
     await refreshState();
   }
+});
+
+els.backendUrlForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  let parsed;
+  try {
+    parsed = normalizeBackendUrls(els.backendUrlInput.value);
+  } catch (err) {
+    els.errorBanner.textContent = err.message;
+    els.errorBanner.hidden = false;
+    return;
+  }
+
+  els.saveBackendBtn.disabled = true;
+  try {
+    els.errorBanner.hidden = true;
+    await chrome.runtime.sendMessage({
+      type: 'UPDATE_SETTINGS',
+      settings: {
+        backendHttpUrl: parsed.backendHttpUrl,
+        backendWsUrl: parsed.backendWsUrl,
+      },
+    });
+    els.backendHostPreview.textContent = parsed.hostLabel;
+    await checkBackendHealth(parsed.backendHttpUrl);
+  } finally {
+    els.saveBackendBtn.disabled = false;
+    await refreshState();
+  }
+});
+
+els.resetBackendBtn.addEventListener('click', async () => {
+  const parsed = normalizeBackendUrls(DEFAULT_BACKEND_HTTP);
+  els.backendUrlInput.value = parsed.backendHttpUrl;
+  els.errorBanner.hidden = true;
+  await chrome.runtime.sendMessage({
+    type: 'UPDATE_SETTINGS',
+    settings: {
+      backendHttpUrl: parsed.backendHttpUrl,
+      backendWsUrl: parsed.backendWsUrl,
+    },
+  });
+  await refreshState();
 });
 
 chrome.runtime.onMessage.addListener((msg) => {

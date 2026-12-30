@@ -87,6 +87,25 @@
       </label>
     </section>
 
+    <details class="backend-card" id="backendSettingsDetails">
+      <summary class="backend-summary">
+        <span class="verse-label">Backend Server</span>
+        <span class="backend-host-preview" id="backendHostPreview">127.0.0.1:8765</span>
+      </summary>
+      <form class="backend-form" id="backendUrlForm">
+        <input
+          type="text"
+          id="backendUrlInput"
+          class="jump-input backend-input"
+          placeholder="http://127.0.0.1:8765"
+          aria-label="Backend server URL"
+          spellcheck="false"
+        />
+        <button type="submit" class="secondary-btn" id="saveBackendBtn">Save</button>
+        <button type="button" class="ghost-btn" id="resetBackendBtn" title="Reset to http://127.0.0.1:8765">Default</button>
+      </form>
+    </details>
+
     <p class="error-banner" id="errorBanner" hidden></p>
 
     <footer class="actions">

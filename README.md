@@ -22,12 +22,9 @@
 
 ## Demo
 
-<!-- Replace this placeholder with a real recording/GIF:
-     1. Drop a screenshot or GIF at docs/demo.gif
-     2. Uncomment the line below and remove this comment block -->
-<!-- ![Quran Sync live demo: YouTube recitation synced with quran.com](docs/demo.gif) -->
+![Quran Sync live demo: YouTube recitation synced with quran.com](docs/demo.gif)
 
-> **Demo Preview:** Place YouTube and `quran.com` side-by-side, click **Start Sync** (or press `Alt+Shift+Q`), and watch `quran.com` follow along verse-by-verse—including **Translation view**, **Reading (Mushaf) view**, long verses, and **multi-Surah playlists**.
+> Place YouTube and `quran.com` side-by-side, click **Start Sync** (or press `Alt+Shift+Q`), and watch `quran.com` follow along verse-by-verse—including **Translation view**, **Reading (Mushaf) view**, long verses, and **multi-Surah playlists**.
 
 ---
 
