@@ -166,6 +166,7 @@ You can verify the server is running by visiting `http://127.0.0.1:8765/health`.
    - Within ~2–4 seconds, the popup shows the detected `Surah:Ayah` + confidence badge.
    - The `quran.com` tab automatically navigates to the active Surah and smoothly scrolls & highlights each verse as it is recited.
    - If you manually scroll `quran.com` to read another verse, auto-scroll pauses for 8 seconds and shows a floating **"Reciting S:A — Re-sync"** pill.
+   - **Keyboard shortcuts:** Press **`Alt+Shift+Q`** to start/pause sync, or **`Alt+Shift+R`** to immediately re-sync and scroll `quran.com` to the active verse (customizable at `edge://extensions/shortcuts` or `chrome://extensions/shortcuts`).
 
 ---
 

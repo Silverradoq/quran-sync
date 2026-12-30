@@ -733,3 +733,77 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   return true;
 });
+
+async function resyncQuranTab() {
+  const session = await getSession();
+  if (!session.currentSurah || !session.currentAyah) return;
+
+  const surah = session.currentSurah;
+  const ayah = session.currentAyah;
+  const targetUrl =
+    ayah > 1
+      ? `https://quran.com/${surah}?startingVerse=${ayah}`
+      : `https://quran.com/${surah}`;
+
+  let quranTab = await findQuranTab(session.quranTabId);
+  if (!quranTab) {
+    quranTab = await chrome.tabs.create({ url: targetUrl, active: false });
+    await updateSession({
+      quranTabId: quranTab.id,
+      quranTabUrl: quranTab.url || targetUrl,
+      pendingVerseAfterNav: {
+        surah,
+        ayah,
+        surahName: session.surahName || '',
+        confidence: session.confidence || 1.0,
+      },
+      navigatingToSurah: surah,
+      navigatingAt: Date.now(),
+    });
+    return;
+  }
+
+  const tabSurah = await getQuranTabSurah(quranTab);
+  if (tabSurah !== surah) {
+    await updateSession({
+      quranTabId: quranTab.id,
+      quranTabUrl: quranTab.url || '',
+      pendingVerseAfterNav: {
+        surah,
+        ayah,
+        surahName: session.surahName || '',
+        confidence: session.confidence || 1.0,
+      },
+      navigatingToSurah: surah,
+      navigatingAt: Date.now(),
+    });
+    await chrome.tabs.update(quranTab.id, { url: targetUrl });
+    return;
+  }
+
+  await sendVerseToQuranTab(quranTab.id, {
+    surah,
+    ayah,
+    surahName: session.surahName || '',
+    confidence: session.confidence || 1.0,
+    forceScroll: true,
+  });
+}
+
+// Global keyboard shortcuts (configurable in chrome://extensions/shortcuts or edge://extensions/shortcuts)
+chrome.commands.onCommand.addListener(async (command) => {
+  try {
+    if (command === 'toggle-sync') {
+      const session = await getSession();
+      if (session.syncState === 'syncing') {
+        await stopSync();
+      } else if (session.syncState === 'idle') {
+        await startSync();
+      }
+    } else if (command === 'resync-quran') {
+      await resyncQuranTab();
+    }
+  } catch (err) {
+    console.error(`[QuranSync] Command '${command}' failed:`, err);
+  }
+});

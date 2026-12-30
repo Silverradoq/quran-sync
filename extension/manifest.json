@@ -33,6 +33,22 @@
     "service_worker": "background/service-worker.js",
     "type": "module"
   },
+  "commands": {
+    "toggle-sync": {
+      "suggested_key": {
+        "default": "Alt+Shift+Q",
+        "mac": "MacCtrl+Shift+Q"
+      },
+      "description": "Start or Pause live Quran Sync"
+    },
+    "resync-quran": {
+      "suggested_key": {
+        "default": "Alt+Shift+R",
+        "mac": "MacCtrl+Shift+R"
+      },
+      "description": "Instantly re-sync and scroll Quran.com to the active verse"
+    }
+  },
   "content_scripts": [
     {
       "matches": ["https://quran.com/*"],
