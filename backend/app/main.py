@@ -104,10 +104,66 @@ async def ws_sync(websocket: WebSocket) -> None:
         return
 
     matcher = SequentialAyahMatcher(state.corpus)
-    transcribing = False
+    send_lock = asyncio.Lock()
+    audio_event = asyncio.Event()
+    latest_audio: Any = None
     logger.info("WebSocket sync session connected")
 
-    await websocket.send_json(
+    async def safe_send_json(data: dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(data)
+
+    async def asr_worker() -> None:
+        """Latest-frame-wins background worker: always transcribes the freshest
+        audio chunk so WebSocket frames never pile up behind real time.
+        """
+        nonlocal latest_audio
+        assert state.asr is not None
+        while True:
+            await audio_event.wait()
+            audio_event.clear()
+            audio_f32 = latest_audio
+            latest_audio = None
+            if audio_f32 is None:
+                continue
+            try:
+                if not state.asr.is_loaded:
+                    await safe_send_json({"type": "status", "state": "loading_model"})
+                asr_res = await asyncio.to_thread(
+                    state.asr.transcribe_float32, audio_f32
+                )
+                if asr_res.skipped_silence:
+                    await safe_send_json(
+                        {
+                            "type": "status",
+                            "state": "silence",
+                            "rms": round(asr_res.rms, 4),
+                        }
+                    )
+                else:
+                    match_res = matcher.match(asr_res.text)
+                    await safe_send_json(
+                        {
+                            "type": "sync",
+                            "latency_ms": round(asr_res.latency_ms, 1),
+                            "rms": round(asr_res.rms, 4),
+                            **match_res.to_dict(),
+                        }
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception("Error processing audio chunk: %s", exc)
+                try:
+                    await safe_send_json(
+                        {"type": "error", "message": f"ASR error: {exc}"}
+                    )
+                except Exception:
+                    return
+
+    worker_task = asyncio.create_task(asr_worker())
+
+    await safe_send_json(
         {
             "type": "ready",
             "asr_engine": settings.asr_engine,
@@ -128,34 +184,34 @@ async def ws_sync(websocket: WebSocket) -> None:
                 try:
                     payload = json.loads(message["text"])
                 except json.JSONDecodeError:
-                    await websocket.send_json({"type": "error", "message": "Invalid JSON"})
+                    await safe_send_json({"type": "error", "message": "Invalid JSON"})
                     continue
 
                 msg_type = payload.get("type")
 
                 if msg_type == "ping":
-                    await websocket.send_json({"type": "pong"})
+                    await safe_send_json({"type": "pong"})
                 elif msg_type == "reset":
                     matcher.reset()
-                    await websocket.send_json({"type": "reset_ack"})
+                    await safe_send_json({"type": "reset_ack"})
                 elif msg_type == "anchor":
                     try:
                         surah_val = int(payload["surah"])
                         ayah_val = int(payload.get("ayah", 1))
                         res = matcher.anchor(surah_val, ayah_val)
                     except (KeyError, TypeError, ValueError) as exc:
-                        await websocket.send_json(
+                        await safe_send_json(
                             {
                                 "type": "error",
                                 "message": f"Invalid anchor: {exc}",
                             }
                         )
                         continue
-                    await websocket.send_json({"type": "anchor_ack", **res.to_dict()})
+                    await safe_send_json({"type": "anchor_ack", **res.to_dict()})
                 elif msg_type == "config":
                     if "surah_hint" in payload:
                         resolved = matcher.set_surah_hint(payload["surah_hint"])
-                        await websocket.send_json(
+                        await safe_send_json(
                             {
                                 "type": "hint_ack",
                                 "surah_hint": resolved,
@@ -167,82 +223,53 @@ async def ws_sync(websocket: WebSocket) -> None:
                         try:
                             matcher.set_locked_surah(int(locked) if locked else None)
                         except (TypeError, ValueError) as exc:
-                            await websocket.send_json(
+                            await safe_send_json(
                                 {
                                     "type": "error",
                                     "message": f"Invalid locked_surah: {exc}",
                                 }
                             )
                             continue
-                        await websocket.send_json(
+                        await safe_send_json(
                             {"type": "lock_ack", "locked_surah": matcher.locked_surah}
                         )
                 elif msg_type == "transcript":
                     # Direct text injection (useful for testing or external ASR)
                     text = str(payload.get("text", ""))
                     result = matcher.match(text)
-                    await websocket.send_json({"type": "sync", **result.to_dict()})
+                    await safe_send_json({"type": "sync", **result.to_dict()})
                 continue
 
             # Handle raw 16 kHz mono Int16 PCM audio chunks
             if "bytes" in message and message["bytes"] is not None:
                 pcm_bytes = message["bytes"]
-                if transcribing:
-                    # Backpressure guard: drop overlapping frame while previous chunk runs
+                audio_f32 = pcm16_bytes_to_float32(pcm_bytes)
+                rms = compute_rms(audio_f32)
+                if (
+                    audio_f32.size < int(settings.sample_rate * 0.4)
+                    or rms < settings.min_rms_threshold
+                ):
+                    await safe_send_json(
+                        {
+                            "type": "status",
+                            "state": "silence",
+                            "rms": round(rms, 4),
+                        }
+                    )
                     continue
 
-                transcribing = True
-                try:
-                    audio_f32 = pcm16_bytes_to_float32(pcm_bytes)
-                    rms = compute_rms(audio_f32)
-                    if (
-                        audio_f32.size < int(settings.sample_rate * 0.4)
-                        or rms < settings.min_rms_threshold
-                    ):
-                        await websocket.send_json(
-                            {
-                                "type": "status",
-                                "state": "silence",
-                                "rms": round(rms, 4),
-                            }
-                        )
-                        continue
-
-                    if not state.asr.is_loaded:
-                        await websocket.send_json(
-                            {"type": "status", "state": "loading_model"}
-                        )
-                    asr_res = await asyncio.to_thread(
-                        state.asr.transcribe_float32, audio_f32
-                    )
-                    if asr_res.skipped_silence:
-                        await websocket.send_json(
-                            {
-                                "type": "status",
-                                "state": "silence",
-                                "rms": round(asr_res.rms, 4),
-                            }
-                        )
-                    else:
-                        match_res = matcher.match(asr_res.text)
-                        await websocket.send_json(
-                            {
-                                "type": "sync",
-                                "latency_ms": round(asr_res.latency_ms, 1),
-                                "rms": round(asr_res.rms, 4),
-                                **match_res.to_dict(),
-                            }
-                        )
-                except Exception as exc:
-                    logger.exception("Error processing audio chunk: %s", exc)
-                    await websocket.send_json(
-                        {"type": "error", "message": f"ASR error: {exc}"}
-                    )
-                finally:
-                    transcribing = False
+                # Overwrite any stale unprocessed chunk so worker always gets freshest audio
+                latest_audio = audio_f32
+                audio_event.set()
 
     except WebSocketDisconnect:
         logger.info("WebSocket sync session disconnected")
+    finally:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
 
 
 if __name__ == "__main__":

@@ -135,8 +135,8 @@ async function startCapture({ streamId, wsUrl: url, surahHint, lockedSurah }) {
   workletNode = new AudioWorkletNode(audioContext, 'quran-pcm-processor', {
     processorOptions: {
       targetSampleRate: 16000,
-      windowSeconds: 3.0,
-      strideSeconds: 0.9,
+      windowSeconds: 3.5,
+      strideSeconds: 1.0,
       vadRmsThreshold: 0.008,
     },
   });
