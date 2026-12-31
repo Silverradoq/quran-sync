@@ -50,7 +50,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Quran Sync Local ASR Backend",
-    version="1.1.0",
+    version="1.1.1",
     lifespan=lifespan,
 )
 
