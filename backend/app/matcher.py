@@ -302,12 +302,11 @@ class SequentialAyahMatcher:
                 reason="below_min_confidence",
             )
 
-        # Check ambiguity across different Surahs (e.g., Muqatta'at "الم" or cross-surah Mutasyabihat)
-        best_other_surah_raw = 0.0
-        for cand in scored[1:]:
-            if cand.verse.surah != best.verse.surah:
-                best_other_surah_raw = cand.raw_score
-                break
+        # Check ambiguity across different Surahs using TRUE max raw_score (not first entry)
+        best_other_surah_raw = max(
+            (cand.raw_score for cand in scored if cand.verse.surah != best.verse.surah),
+            default=0.0,
+        )
         surah_margin = best.raw_score - best_other_surah_raw
 
         # Case 1: Initial lock (no current Surah yet)
@@ -380,13 +379,17 @@ class SequentialAyahMatcher:
                     reason="same_surah_distant_jump_below_threshold",
                 )
 
-            # Require uniqueness within the Surah before allowing an instant distant seek
-            # (prevents identical verses like 5:10 == 5:86 from jumping 75 verses backward)
-            best_other_same_surah_raw = 0.0
-            for cand in scored[1:]:
-                if cand.verse.surah == self.current_surah and cand.verse.ayah != best.verse.ayah:
-                    best_other_same_surah_raw = cand.raw_score
-                    break
+            # Require uniqueness within the Surah using TRUE max raw_score before allowing
+            # an instant distant seek (prevents 5:10 == 5:86 or 7:159 vs 7:181 backward jumps)
+            best_other_same_surah_raw = max(
+                (
+                    cand.raw_score
+                    for cand in scored
+                    if cand.verse.surah == self.current_surah
+                    and cand.verse.ayah != best.verse.ayah
+                ),
+                default=0.0,
+            )
             same_surah_margin = best.raw_score - best_other_same_surah_raw
 
             if (
@@ -686,10 +689,12 @@ class SequentialAyahMatcher:
         if self.current_surah is not None and self.current_ayah is not None:
             if verse.surah == self.current_surah:
                 delta = verse.ayah - self.current_ayah
-                if delta == 1:
-                    bias = 0.12  # Natural next ayah
-                elif delta == 0:
-                    bias = 0.10  # Continuing or repeating current ayah
+                if delta == 0:
+                    # Prefer staying on current ayah during shared/parallel phrases
+                    # across adjacent verses (e.g. 8:65 vs 8:66) until A+1 clearly wins
+                    bias = 0.13
+                elif delta == 1:
+                    bias = 0.095  # Natural next ayah
                 elif delta == 2:
                     bias = 0.06  # Fast recitation skipping a chunk
                 elif delta == 3:
@@ -737,8 +742,10 @@ class SequentialAyahMatcher:
         if query_text == v_text:
             return 1.0
 
-        # Long verse (or query is a sub-chunk of a longer verse): slide word window
-        if v_len > q_len + 2 and q_len >= 2:
+        # Verse longer than query chunk: always run sliding word window consistently
+        # for ALL v_len > q_len (no discontinuity cliff at v_len == q_len + 2!) with a
+        # small coverage bonus so matching 5/7 words (7:181) beats 5/8 (7:159) or 5/9 (68:44).
+        if v_len > q_len and q_len >= 2:
             best_win = 0.0
             win_sizes = {q_len, min(v_len, q_len + 1)}
             if q_len > 2:
@@ -749,9 +756,12 @@ class SequentialAyahMatcher:
                     s = fuzz.ratio(query_text, sub) / 100.0
                     if s > best_win:
                         best_win = s
-                        if best_win >= 0.98:
-                            return best_win
-            return best_win
+                        if best_win >= 0.99:
+                            break
+                if best_win >= 0.99:
+                    break
+            coverage = q_len / v_len
+            return min(1.0, best_win * (0.97 + 0.03 * coverage))
 
         # Normal verse length: blend exact sequence ratio + token order similarity
         full_ratio = fuzz.ratio(query_text, v_text) / 100.0

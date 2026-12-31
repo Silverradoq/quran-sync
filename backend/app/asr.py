@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 import time
@@ -129,10 +130,12 @@ class ASREngine:
             compute_type,
         )
         t0 = time.perf_counter()
+        cpu_threads = min(8, os.cpu_count() or 4) if device == "cpu" else 0
         self._fw_model = WhisperModel(
             self.cfg.asr_model,
             device=device,
             compute_type=compute_type,
+            cpu_threads=cpu_threads,
         )
         logger.info(
             "Loaded faster-whisper '%s' in %.2fs",
@@ -211,12 +214,21 @@ class ASREngine:
 
     def _run_faster_whisper(self, audio: np.ndarray) -> str:
         with self._lock:
+            # Single-pass greedy decoding: temperature=0.0 disables faster-whisper's default
+            # 6-step temperature fallback loop [0.0..1.0], which otherwise stalls 5-6s on
+            # reverberant Haramain/mosque audio. without_timestamps=True skips timestamp tokens.
             segments, _ = self._fw_model.transcribe(
                 audio,
                 language=self.cfg.asr_language,
                 beam_size=1,
+                best_of=1,
+                temperature=0.0,
+                without_timestamps=True,
                 vad_filter=False,
                 condition_on_previous_text=False,
+                compression_ratio_threshold=None,
+                log_prob_threshold=None,
+                no_speech_threshold=None,
             )
             raw = " ".join(seg.text.strip() for seg in segments if seg.text.strip())
             return _WHISPER_TOKEN_RE.sub("", raw).strip()

@@ -461,3 +461,64 @@ class TestSequentialMatcher:
         assert r2.status == "matched"
         assert (r2.surah, r2.ayah) == (18, 2)
         assert r2.reason == "early_next_ayah_head"
+
+    def test_al_araf_7_181_183_does_not_jump_to_7_159_or_al_qalam_68_44(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Regression test for real Taraweeh recording:
+        - 7:181 (7 words) shares 5 words with 7:159 (8 words): 'أمة يهدون بالحق وبه يعدلون'
+        - 7:182 (8 words) shares 4 words with 68:44 (9 words): 'سنستدرجهم من حيث لا يعلمون'
+        - 7:183 is word-for-word identical to 68:45: 'وأملي لهم إن كيدي متين'
+        Partial chunks of 7:181, 7:182, and 7:183 must NEVER jump to 7:159 or 68:44/45!
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        matcher.anchor(7, 180)
+
+        # Partial 5-word tail of 7:181 (shared with 7:159) -> must match 7:181, NOT 7:159
+        r1 = matcher.match("أمة يهدون بالحق وبه يعدلون")
+        assert r1.status == "matched"
+        assert (r1.surah, r1.ayah) == (7, 181)
+
+        # Partial 5-word tail of 7:182 (shared with 68:44) -> must match 7:182, NOT 68:44
+        r2 = matcher.match("بآياتنا سنستدرجهم من حيث لا يعلمون")
+        assert r2.status == "matched"
+        assert (r2.surah, r2.ayah) == (7, 182)
+
+        # Identical verse 7:183 == 68:45 -> must stay in Surah 7 at 7:183, NOT 68:45
+        r3 = matcher.match("وأملي لهم إن كيدي متين")
+        assert r3.status == "matched"
+        assert (r3.surah, r3.ayah) == (7, 183)
+
+    def test_parallel_adjacent_verses_8_65_vs_8_66_stays_on_8_65_until_8_66_starts(
+        self, corpus: QuranCorpus
+    ) -> None:
+        """Regression test for real Taraweeh recording of Surah Al-Anfal 8:65 vs 8:66:
+        Both verses contain parallel wording ('وإن يكن منكم مائة ... يغلبوا').
+        While still in the middle of 8:65, stay locked on 8:65 (even with a 1-letter
+        Whisper slip like 'فإن يكن'), then advance cleanly when 8:66 actually begins.
+        Also verify Ash-Sharh 94:5 -> 94:6 still transitions cleanly.
+        """
+        matcher = SequentialAyahMatcher(corpus)
+        matcher.anchor(8, 65)
+
+        # Mid-verse chunk of 8:65 sharing parallel wording with 8:66
+        r_mid = matcher.match("مئتين وإن يكن منكم مئة يغلبوا")
+        assert r_mid.status == "matched"
+        assert (r_mid.surah, r_mid.ayah) == (8, 65)
+
+        # Even with a slight Whisper prefix slip ("فإن" instead of "وإن")
+        r_slip = matcher.match("فإن يكن منكم مئة يغلبوا")
+        assert r_slip.status == "matched"
+        assert (r_slip.surah, r_slip.ayah) == (8, 65)
+
+        # Actual opening of 8:66 -> advances immediately to 8:66
+        r_next = matcher.match("الآن خفف الله عنكم وعلم أن فيكم ضعفا")
+        assert r_next.status == "matched"
+        assert (r_next.surah, r_next.ayah) == (8, 66)
+
+        # Adjacent near-identical verses 94:5 -> 94:6 still advance cleanly
+        m_sharh = SequentialAyahMatcher(corpus)
+        m_sharh.anchor(94, 5)
+        r_94_6 = m_sharh.match("إن مع العسر يسرا")
+        assert r_94_6.status == "matched"
+        assert (r_94_6.surah, r_94_6.ayah) == (94, 6)

@@ -142,6 +142,17 @@ async def ws_sync(websocket: WebSocket) -> None:
                     )
                 else:
                     match_res = matcher.match(asr_res.text)
+                    logger.info(
+                        "[%.0fms] %s -> %s (conf=%.2f, %s) | %s",
+                        asr_res.latency_ms,
+                        match_res.status,
+                        f"{match_res.surah}:{match_res.ayah}"
+                        if match_res.surah and match_res.ayah
+                        else "-",
+                        match_res.confidence,
+                        match_res.reason,
+                        asr_res.text[:60],
+                    )
                     await safe_send_json(
                         {
                             "type": "sync",

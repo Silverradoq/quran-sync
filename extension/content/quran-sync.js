@@ -204,8 +204,10 @@
         const distanceAbove = mountedRange.minAyah - verse.ayah;
         const distance = Math.max(distanceBelow, distanceAbove);
 
-        // Large jump (> 15 verses off-screen): let quran.com jump directly via ?startingVerse=
-        if (distance > 15 && attempt >= 1) {
+        // Large jump (> 25 verses off-screen, or explicit manual Jump > 15):
+        // let quran.com jump directly via ?startingVerse=
+        const reloadThreshold = forceScroll ? 15 : 25;
+        if (distance > reloadThreshold && attempt >= 1) {
           navigateToStartingVerse(verse.surah, verse.ayah);
           return;
         }
@@ -252,27 +254,29 @@
 
     hideResyncPill();
 
-    // If the reciter is at the closing words of verse A and A+1 is below the fold,
-    // gently pre-scroll A+1 into view while keeping the green highlight on A.
-    let scrollAnchor = target.anchor;
-    if (!forceScroll && verse.upcomingAyah) {
-      const nextTarget = findVerseTargets(verse.surah, verse.upcomingAyah);
-      if (nextTarget) {
-        const nextRect = nextTarget.anchor.getBoundingClientRect();
-        if (nextRect.top > window.innerHeight * 0.62) {
-          scrollAnchor = nextTarget.anchor;
-        }
-      }
-    }
-
     const scrollId = ++currentScrollId;
     programmaticScrolling = true;
     try {
-      await scrollIntoViewAsync(scrollAnchor, {
+      await scrollIntoViewAsync(target.anchor, {
         behavior: 'smooth',
         block: 'center',
         inline: 'nearest',
       });
+      // If reciter reached the closing words of verse A and A+1 is completely off-screen
+      // below the fold, gently nudge A+1 into view without yanking verse A off-screen.
+      if (scrollId === currentScrollId && !forceScroll && verse.upcomingAyah) {
+        const nextTarget = findVerseTargets(verse.surah, verse.upcomingAyah);
+        if (nextTarget) {
+          const nextRect = nextTarget.anchor.getBoundingClientRect();
+          if (nextRect.top > window.innerHeight - 60) {
+            await scrollIntoViewAsync(nextTarget.anchor, {
+              behavior: 'smooth',
+              block: 'nearest',
+              inline: 'nearest',
+            });
+          }
+        }
+      }
     } finally {
       if (scrollId === currentScrollId) {
         // Small buffer so trailing inertia scroll events aren't mistaken for manual scroll
